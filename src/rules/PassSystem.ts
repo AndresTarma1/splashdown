@@ -77,65 +77,61 @@ export function resolveAtaque(context: ContextoPase): boolean {
   return true;
 }
 
+function getAimDir(context: ContextoPase): THREE.Vector3 {
+  const dir = new THREE.Vector3();
+  if (!context.intencion?.direccionJugador) return dir;
+
+  const { direccionJugador: forward } = context.intencion;
+  const right = new THREE.Vector3()
+    .crossVectors(forward, new THREE.Vector3(0, 1, 0))
+    .negate()
+    .normalize();
+
+  dir.addScaledVector(forward, context.intencion.ejeZ).addScaledVector(right, context.intencion.ejeX);
+  if (dir.lengthSq() > 0.01) dir.normalize();
+  return dir;
+}
+
 function getAimTargetPase(context: ContextoPase): THREE.Vector3 {
-  const { posicionJugador, intencion } = context;
-  const JUEGO = 2.5;
+  const dir = getAimDir(context);
 
-  const dirH = new THREE.Vector3();
+  if (dir.lengthSq() > 0) {
+    const dirRayo = new THREE.Vector3(dir.x, 0.3, dir.z).normalize();
+    const rayo = new THREE.Raycaster(context.posicionJugador, dirRayo);
+    const plano = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const punto = new THREE.Vector3();
+    rayo.ray.intersectPlane(plano, punto);
 
-  if (intencion?.direccionJugador) {
-    const forward = intencion.direccionJugador;
-    const right = new THREE.Vector3()
-      .crossVectors(forward, new THREE.Vector3(0, 1, 0))
-      .normalize();
-
-    dirH.addScaledVector(forward, intencion.ejeZ).addScaledVector(right, intencion.ejeX);
-
-    if (dirH.lengthSq() > 0.01) {
-      dirH.normalize();
-    }
+    punto.x = Math.max(-ANCHO_CANCHA, Math.min(ANCHO_CANCHA, punto.x));
+    punto.z = Math.max(-SEMICANCHA, Math.min(SEMICANCHA, punto.z));
+    punto.y = 0;
+    return punto;
   }
 
-  const destX = posicionJugador.x + dirH.x * JUEGO;
-  const destZ = posicionJugador.z + dirH.z * JUEGO;
-
   return new THREE.Vector3(
-    Math.max(-ANCHO_CANCHA, Math.min(ANCHO_CANCHA, destX)),
+    Math.max(-ANCHO_CANCHA, Math.min(ANCHO_CANCHA, context.posicionJugador.x)),
     0,
-    Math.max(-SEMICANCHA, Math.min(SEMICANCHA, destZ)),
+    Math.max(-SEMICANCHA, Math.min(SEMICANCHA, context.posicionJugador.z)),
   );
 }
 
 function getAimTargetAtaque(context: ContextoPase): THREE.Vector3 {
-  const { posicionJugador, signoAtaque, intencion } = context;
-  const JUEGO = 3.0;
+  const dir = getAimDir(context);
 
-  const dirH = new THREE.Vector3();
-
-  if (intencion?.direccionJugador) {
-    const forward = intencion.direccionJugador;
-    const right = new THREE.Vector3()
-      .crossVectors(forward, new THREE.Vector3(0, 1, 0))
-      .normalize();
-
-    dirH.addScaledVector(forward, intencion.ejeZ).addScaledVector(right, intencion.ejeX);
-
-    if (dirH.lengthSq() < 0.01) {
-      dirH.set(0, 0, signoAtaque);
-    }
-    dirH.normalize();
-  } else {
-    dirH.set(0, 0, signoAtaque);
+  if (dir.lengthSq() < 0.01) {
+    dir.set(0, 0, context.signoAtaque);
   }
 
-  const destX = posicionJugador.x + dirH.x * JUEGO;
-  const destZ = posicionJugador.z + dirH.z * JUEGO;
+  const dirRayo = new THREE.Vector3(dir.x, 0.05, dir.z).normalize();
+  const rayo = new THREE.Raycaster(context.posicionJugador, dirRayo);
+  const plano = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const punto = new THREE.Vector3();
+  rayo.ray.intersectPlane(plano, punto);
 
-  return new THREE.Vector3(
-    Math.max(-ANCHO_CANCHA, Math.min(ANCHO_CANCHA, destX)),
-    0.5,
-    Math.max(-SEMICANCHA, Math.min(SEMICANCHA, destZ)),
-  );
+  punto.x = Math.max(-ANCHO_CANCHA, Math.min(ANCHO_CANCHA, punto.x));
+  punto.z = Math.max(-SEMICANCHA, Math.min(SEMICANCHA, punto.z));
+  punto.y = 0.5;
+  return punto;
 }
 
 export function applyBallMagnet(

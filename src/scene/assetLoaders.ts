@@ -44,7 +44,7 @@ export function cargarRedVoleibol(escena: THREE.Scene): void {
     (gltf) => {
       const modelo = gltf.scene;
       modelo.scale.set(0.24, 0.1, 0.5);
-      modelo.position.set(0, -0.9, 0);
+      modelo.position.set(0, -1.2, 0);
       modelo.traverse((child) => {
         if (child instanceof THREE.Mesh) {
           child.castShadow = true;

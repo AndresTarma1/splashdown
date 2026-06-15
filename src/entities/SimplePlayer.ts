@@ -27,6 +27,8 @@ const MAPA_ANIMACIONES: Record<AnimJugador, string[]> = {
   especial: ["TomandoCafe"],
 };
 
+const FUNDIDO_ANIM = 0.15;
+
 export class JugadorSimple {
   readonly raiz: THREE.Group;
   readonly indiceJugador: number;
@@ -103,22 +105,26 @@ export class JugadorSimple {
     for (const nombre of nombres) {
       const clip = this.animaciones.get(nombre);
       if (clip) {
-        if (this.accionActual) this.accionActual.stop();
-        this.accionActual = this.mezclador.clipAction(clip);
-        this.accionActual.play();
+        const nueva = this.mezclador.clipAction(clip);
+        if (this.accionActual && this.accionActual !== nueva) {
+          this.accionActual.fadeOut(FUNDIDO_ANIM);
+        }
+        nueva.reset().fadeIn(FUNDIDO_ANIM).play();
+        this.accionActual = nueva;
         return;
       }
     }
   }
 
   reproducirEspecial(): void {
+    if (this.accionActual) this.accionActual.fadeOut(FUNDIDO_ANIM);
     const clip = this.animaciones.get("TomandoCafe");
     if (!clip) return;
-    if (this.accionActual) this.accionActual.stop();
-    this.accionActual = this.mezclador.clipAction(clip);
-    this.accionActual.setLoop(THREE.LoopOnce, 0);
-    this.accionActual.clampWhenFinished = true;
-    this.accionActual.play();
+    const nueva = this.mezclador.clipAction(clip);
+    nueva.setLoop(THREE.LoopOnce, 0);
+    nueva.clampWhenFinished = true;
+    nueva.reset().fadeIn(FUNDIDO_ANIM).play();
+    this.accionActual = nueva;
     this.animActual = "especial";
     this.temporizadorEspecial = 4.5;
   }
