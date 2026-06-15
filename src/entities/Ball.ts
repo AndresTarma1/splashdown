@@ -22,6 +22,12 @@ export class Balon {
         this.modelo = glb.scene;
         this.modelo.scale.set(100, 100, 100);
         this.modelo.position.copy(this.posicion);
+        this.modelo.traverse((child) => {
+          if (child instanceof THREE.Mesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+          }
+        });
         escena.add(this.modelo);
       }
     );

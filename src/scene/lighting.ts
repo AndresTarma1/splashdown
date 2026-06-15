@@ -15,6 +15,7 @@ export function configurarIluminacionPiscina(escena: THREE.Scene): void {
   sol.shadow.camera.bottom = -20;
   sol.shadow.camera.near = 1;
   sol.shadow.camera.far = 50;
+  sol.shadow.bias = -0.001;
   escena.add(sol);
 
   const relleno = new THREE.DirectionalLight(0x5bb6ff, 1.5);

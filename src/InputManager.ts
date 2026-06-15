@@ -5,8 +5,12 @@ export class GestorEntradas {
   private prevGamepadSaltoPresionado = false;
   private prevGamepadTacleoPresionado = false;
   private prevGamepadPausaPresionado = false;
-  private golpeP1Presionado = false;
-  private golpeP2Presionado = false;
+  private paseP1Presionado = false;
+  private paseP2Presionado = false;
+  private ataqueP1Presionado = false;
+  private ataqueP2Presionado = false;
+  private especialP1Presionado = false;
+  private especialP2Presionado = false;
   private tacleoP1Presionado = false;
   private tacleoP2Presionado = false;
   private pausaPresionado = false;
@@ -58,15 +62,39 @@ export class GestorEntradas {
     return presionado;
   }
 
-  consumeHitP1Pressed(): boolean {
-    const presionado = this.golpeP1Presionado;
-    this.golpeP1Presionado = false;
+  consumePaseP1Pressed(): boolean {
+    const presionado = this.paseP1Presionado;
+    this.paseP1Presionado = false;
     return presionado;
   }
 
-  consumeHitP2Pressed(): boolean {
-    const presionado = this.golpeP2Presionado;
-    this.golpeP2Presionado = false;
+  consumePaseP2Pressed(): boolean {
+    const presionado = this.paseP2Presionado;
+    this.paseP2Presionado = false;
+    return presionado;
+  }
+
+  consumeAtaqueP1Pressed(): boolean {
+    const presionado = this.ataqueP1Presionado;
+    this.ataqueP1Presionado = false;
+    return presionado;
+  }
+
+  consumeAtaqueP2Pressed(): boolean {
+    const presionado = this.ataqueP2Presionado;
+    this.ataqueP2Presionado = false;
+    return presionado;
+  }
+
+  consumeEspecialP1Pressed(): boolean {
+    const presionado = this.especialP1Presionado;
+    this.especialP1Presionado = false;
+    return presionado;
+  }
+
+  consumeEspecialP2Pressed(): boolean {
+    const presionado = this.especialP2Presionado;
+    this.especialP2Presionado = false;
     return presionado;
   }
 
@@ -136,11 +164,23 @@ export class GestorEntradas {
     if (evento.code === "Numpad0") {
       this.saltoP2Presionado = true;
     }
-    if (evento.code === "KeyE") {
-      this.golpeP1Presionado = true;
+    if (evento.code === "KeyF") {
+      this.paseP1Presionado = true;
     }
-    if (evento.code === "Numpad1") {
-      this.golpeP2Presionado = true;
+    if (evento.code === "KeyG") {
+      this.ataqueP1Presionado = true;
+    }
+    if (evento.code === "Numpad4") {
+      this.paseP2Presionado = true;
+    }
+    if (evento.code === "Numpad5") {
+      this.ataqueP2Presionado = true;
+    }
+    if (evento.code === "KeyT") {
+      this.especialP1Presionado = true;
+    }
+    if (evento.code === "Numpad6") {
+      this.especialP2Presionado = true;
     }
     if (evento.code === "KeyQ") {
       this.tacleoP1Presionado = true;
@@ -171,8 +211,14 @@ export class GestorEntradas {
     this.prevGamepadSaltoPresionado = false;
     this.prevGamepadTacleoPresionado = false;
     this.prevGamepadPausaPresionado = false;
-    this.golpeP1Presionado = false;
-    this.golpeP2Presionado = false;
+    this.paseP1Presionado = false;
+    this.paseP2Presionado = false;
+    this.ataqueP1Presionado = false;
+    this.ataqueP2Presionado = false;
+    this.especialP1Presionado = false;
+    this.especialP2Presionado = false;
+    this.tacleoP1Presionado = false;
+    this.tacleoP2Presionado = false;
     this.tacleoP1Presionado = false;
     this.tacleoP2Presionado = false;
     this.pausaPresionado = false;
@@ -186,8 +232,12 @@ export class GestorEntradas {
       codigo === "KeyA" ||
       codigo === "KeyS" ||
       codigo === "KeyD" ||
-      codigo === "KeyE" ||
-      codigo === "Numpad1" ||
+      codigo === "KeyF" ||
+      codigo === "Numpad4" ||
+      codigo === "KeyG" ||
+      codigo === "Numpad5" ||
+      codigo === "KeyT" ||
+      codigo === "Numpad6" ||
       codigo === "KeyQ" ||
       codigo === "Numpad2" ||
       codigo === "KeyC" ||

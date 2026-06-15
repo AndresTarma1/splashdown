@@ -26,10 +26,13 @@ export function updateBoundsFromWater(modeloPiscina: THREE.Group): void {
 
   const cajaAgua = new THREE.Box3().setFromObject(mallaAgua);
   const radioJugador = 0.32;
+  const PROFUNDIDAD_PISCINA = 2.5;
+  const superficieAgua = cajaAgua.max.y;
+  const fondoPiscina = superficieAgua - PROFUNDIDAD_PISCINA;
 
   limitesActuales.minX = cajaAgua.min.x + radioJugador;
   limitesActuales.maxX = cajaAgua.max.x - radioJugador;
-  limitesActuales.minY = cajaAgua.min.y;
+  limitesActuales.minY = Math.min(cajaAgua.min.y, fondoPiscina);
   limitesActuales.maxY = 12;
   limitesActuales.minZ = cajaAgua.min.z + radioJugador;
   limitesActuales.maxZ = cajaAgua.max.z - radioJugador;

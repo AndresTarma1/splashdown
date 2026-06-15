@@ -7,7 +7,7 @@ export type FaseToque = "idle" | "reception" | "setup" | "spike";
 export interface IntencionGolpe {
   ejeX: number;
   ejeZ: number;
-  camara?: THREE.PerspectiveCamera;
+  direccionJugador?: THREE.Vector3;
 }
 
 export interface ContextoPase {
@@ -26,64 +26,116 @@ export function getTouchPhase(contadorToques: number): FaseToque {
   return "spike";
 }
 
-export function resolveHitBall(context: ContextoPase): boolean {
-  const distancia = context.posicionJugador.distanceTo(context.balon.posicion);
-  if (distancia > context.estadisticas.rangoGolpeo) {
-    return false;
-  }
+const SEMICANCHA = 5.5;
+const ANCHO_CANCHA = 4.5;
 
-  context.balon.velocidad.copy(calcHitVelocity(context));
+export function resolvePaseAlto(context: ContextoPase): boolean {
+  const distancia = context.posicionJugador.distanceTo(context.balon.posicion);
+  if (distancia > context.estadisticas.rangoGolpeo) return false;
+
+  const target = getAimTargetPase(context);
+  const dx = target.x - context.balon.posicion.x;
+  const dz = target.z - context.balon.posicion.z;
+  const dist = Math.sqrt(dx * dx + dz * dz);
+
+  const g = 18;
+  const H = Math.min(4.5, Math.max(2.0, dist * 0.55));
+  const theta = Math.atan2(H * 2, Math.max(dist, 0.01));
+  const speed = context.estadisticas.fuerzaColocacion;
+
+  const vh = Math.cos(theta) * speed;
+  const vy = Math.sin(theta) * speed;
+
+  context.balon.velocidad.set(
+    dist > 0.3 ? (dx / dist) * vh : 0,
+    vy,
+    dist > 0.3 ? (dz / dist) * vh : 0,
+  );
   return true;
 }
 
-function calcHitVelocity(context: ContextoPase): THREE.Vector3 {
-  const direccionMovimiento = getWorldDirection(context.intencion);
-  const apuntadoLateral = clamp(direccionMovimiento.x, -1, 1);
-  const apuntadoFrente = clamp(direccionMovimiento.z, -1, 1);
+export function resolveAtaque(context: ContextoPase): boolean {
+  const distancia = context.posicionJugador.distanceTo(context.balon.posicion);
+  if (distancia > context.estadisticas.rangoGolpeo) return false;
 
-  if (context.contadorToques >= 2) {
-    const dir = new THREE.Vector3(apuntadoLateral * 0.36, 0.34, context.signoAtaque);
-    return dir.normalize().multiplyScalar(context.estadisticas.fuerzaRemate);
-  }
+  const target = getAimTargetAtaque(context);
+  const dx = target.x - context.balon.posicion.x;
+  const dz = target.z - context.balon.posicion.z;
+  const dist = Math.sqrt(dx * dx + dz * dz);
 
-  if (context.contadorToques === 1) {
-    const zDirigido = Math.abs(apuntadoFrente) > 0.2
-      ? apuntadoFrente * 0.45
-      : -context.signoAtaque * 0.18;
-    const dir = new THREE.Vector3(apuntadoLateral * 0.55, 1.08, zDirigido);
-    return dir.normalize().multiplyScalar(context.estadisticas.fuerzaColocacion);
-  }
+  const angulo = 12 * Math.PI / 180;
+  const speed = context.estadisticas.fuerzaRemate;
 
-  const dir = new THREE.Vector3(apuntadoLateral * 0.24, 1.24, -context.signoAtaque * 0.24);
-  return dir.normalize().multiplyScalar(context.estadisticas.fuerzaRecepcion);
+  const vh = dist > 0.01 ? Math.cos(angulo) * speed : 0;
+  const vy = Math.sin(angulo) * speed;
+
+  context.balon.velocidad.set(
+    dist > 0.01 ? (dx / dist) * vh : 0,
+    vy,
+    dist > 0.01 ? (dz / dist) * vh : 0,
+  );
+  return true;
 }
 
-function getWorldDirection(intencion?: IntencionGolpe): THREE.Vector3 {
-  if (!intencion || (intencion.ejeX === 0 && intencion.ejeZ === 0)) {
-    return new THREE.Vector3();
+function getAimTargetPase(context: ContextoPase): THREE.Vector3 {
+  const { posicionJugador, intencion } = context;
+  const JUEGO = 2.5;
+
+  const dirH = new THREE.Vector3();
+
+  if (intencion?.direccionJugador) {
+    const forward = intencion.direccionJugador;
+    const right = new THREE.Vector3()
+      .crossVectors(forward, new THREE.Vector3(0, 1, 0))
+      .normalize();
+
+    dirH.addScaledVector(forward, intencion.ejeZ).addScaledVector(right, intencion.ejeX);
+
+    if (dirH.lengthSq() > 0.01) {
+      dirH.normalize();
+    }
   }
 
-  if (!intencion.camara) {
-    return new THREE.Vector3(intencion.ejeX, 0, intencion.ejeZ).normalize();
-  }
+  const destX = posicionJugador.x + dirH.x * JUEGO;
+  const destZ = posicionJugador.z + dirH.z * JUEGO;
 
-  const forward = new THREE.Vector3();
-  intencion.camara.getWorldDirection(forward);
-  forward.y = 0;
-  if (forward.lengthSq() > 0) forward.normalize();
-
-  const right = new THREE.Vector3()
-    .crossVectors(forward, new THREE.Vector3(0, 1, 0))
-    .normalize();
-
-  return new THREE.Vector3()
-    .addScaledVector(forward, -intencion.ejeZ)
-    .addScaledVector(right, intencion.ejeX)
-    .normalize();
+  return new THREE.Vector3(
+    Math.max(-ANCHO_CANCHA, Math.min(ANCHO_CANCHA, destX)),
+    0,
+    Math.max(-SEMICANCHA, Math.min(SEMICANCHA, destZ)),
+  );
 }
 
-function clamp(valor: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, valor));
+function getAimTargetAtaque(context: ContextoPase): THREE.Vector3 {
+  const { posicionJugador, signoAtaque, intencion } = context;
+  const JUEGO = 3.0;
+
+  const dirH = new THREE.Vector3();
+
+  if (intencion?.direccionJugador) {
+    const forward = intencion.direccionJugador;
+    const right = new THREE.Vector3()
+      .crossVectors(forward, new THREE.Vector3(0, 1, 0))
+      .normalize();
+
+    dirH.addScaledVector(forward, intencion.ejeZ).addScaledVector(right, intencion.ejeX);
+
+    if (dirH.lengthSq() < 0.01) {
+      dirH.set(0, 0, signoAtaque);
+    }
+    dirH.normalize();
+  } else {
+    dirH.set(0, 0, signoAtaque);
+  }
+
+  const destX = posicionJugador.x + dirH.x * JUEGO;
+  const destZ = posicionJugador.z + dirH.z * JUEGO;
+
+  return new THREE.Vector3(
+    Math.max(-ANCHO_CANCHA, Math.min(ANCHO_CANCHA, destX)),
+    0.5,
+    Math.max(-SEMICANCHA, Math.min(SEMICANCHA, destZ)),
+  );
 }
 
 export function applyBallMagnet(

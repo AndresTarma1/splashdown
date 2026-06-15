@@ -10,7 +10,7 @@ export class ControladorCamara {
 
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
-    private readonly controls: OrbitControls,
+    readonly controls: OrbitControls,
   ) {}
 
   toggleMode(): void {

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { limitesActuales } from "../utilidades/GameState";
 import { Balon } from "./Ball";
-import { resolveHitBall } from "../rules/PassSystem";
+import { resolvePaseAlto, resolveAtaque } from "../rules/PassSystem";
 import { cargarVisualesJugador } from "./playerVisuals";
 import { obtenerEstadisticasPersonaje } from "./CharacterTypes";
 import type { EstadisticasPersonaje, IdPersonaje } from "./CharacterTypes";
@@ -15,7 +15,7 @@ export interface OpcionesJugadorSimple {
   signoAtaque?: number;
 }
 
-type AnimJugador = "idle" | "nadar" | "correr" | "saltar" | "golpear" | "taclear";
+type AnimJugador = "idle" | "nadar" | "correr" | "saltar" | "golpear" | "taclear" | "especial";
 
 const MAPA_ANIMACIONES: Record<AnimJugador, string[]> = {
   idle: ["Flotar", "TomandoCafe"],
@@ -24,6 +24,7 @@ const MAPA_ANIMACIONES: Record<AnimJugador, string[]> = {
   saltar: ["Saltar", "Salto", "SaltarConFuerza", "SaltoCargado"],
   golpear: ["GolpearBalon", "PasarBalon"],
   taclear: ["Tacklear"],
+  especial: ["TomandoCafe"],
 };
 
 export class JugadorSimple {
@@ -42,8 +43,8 @@ export class JugadorSimple {
   private readonly gravedad = 18;
   private velocidadVertical = 0;
   private readonly nivelAgua = 0.0;
-  private readonly flotabilidad = 22;
-  private readonly friccionAgua = 0.85;
+  private readonly flotabilidad = 12;
+  private readonly friccionAgua = 0.88;
   private readonly friccionAire = 0.99;
 
   readonly staminaMaxima: number;
@@ -53,6 +54,7 @@ export class JugadorSimple {
   private readonly multiplicadorPocaStamina = 0.4;
 
   temporizadorAturdimiento = 0;
+  temporizadorEspecial = 0;
   enfriamientoTacleo = 0;
   temporizadorTacleoActivo = 0;
   direccionDashTacleo = new THREE.Vector3();
@@ -78,7 +80,7 @@ export class JugadorSimple {
     this.animaciones = animaciones;
     this.colorCuerpo = (cuerpo.material as THREE.MeshStandardMaterial)?.color?.getHex?.() ?? 0x888888;
     this.raiz.name = this.indiceJugador === 0 ? "JugadorUno" : "JugadorDos";
-    this.raiz.position.set(opciones.inicioX, -1.0, opciones.inicioZ);
+    this.raiz.position.set(opciones.inicioX, -1.5, opciones.inicioZ);
     this.reproducirAnimacion("idle");
   }
 
@@ -107,6 +109,18 @@ export class JugadorSimple {
         return;
       }
     }
+  }
+
+  reproducirEspecial(): void {
+    const clip = this.animaciones.get("TomandoCafe");
+    if (!clip) return;
+    if (this.accionActual) this.accionActual.stop();
+    this.accionActual = this.mezclador.clipAction(clip);
+    this.accionActual.setLoop(THREE.LoopOnce, 0);
+    this.accionActual.clampWhenFinished = true;
+    this.accionActual.play();
+    this.animActual = "especial";
+    this.temporizadorEspecial = 4.5;
   }
 
   private setCuerpoColor(hex: number): void {
@@ -155,6 +169,11 @@ export class JugadorSimple {
       return;
     }
 
+    if (this.temporizadorEspecial > 0) {
+      this.temporizadorEspecial -= dt;
+      if (this.temporizadorEspecial <= 0) this.animActual = null;
+    }
+
     if (this.enfriamientoTacleo > 0) {
       this.enfriamientoTacleo -= dt;
     }
@@ -186,10 +205,12 @@ export class JugadorSimple {
     const factorStamina = this.staminaActual <= 0 ? this.multiplicadorPocaStamina : 1;
     const velocidadActual = (estaBajoAgua ? this.stats.velocidadMovimiento * 0.75 : this.stats.velocidadMovimiento) * factorStamina;
 
-    if (seMueve) {
-      this.reproducirAnimacion(estaBajoAgua ? "nadar" : "correr");
-    } else {
-      this.reproducirAnimacion("idle");
+    if (this.temporizadorEspecial <= 0) {
+      if (seMueve) {
+        this.reproducirAnimacion(estaBajoAgua ? "nadar" : "correr");
+      } else {
+        this.reproducirAnimacion("idle");
+      }
     }
 
     if (camara) {
@@ -216,8 +237,12 @@ export class JugadorSimple {
 
     if (estaBajoAgua) {
       const profundidad = this.nivelAgua - this.raiz.position.y;
-      this.velocidadVertical += (this.flotabilidad * profundidad - this.gravedad * 0.4) * dt;
+      const factorGravedadAgua = seMueve ? 0.5 : 1.0;
+      this.velocidadVertical += (this.flotabilidad * profundidad - this.gravedad * factorGravedadAgua) * dt;
       this.velocidadVertical *= Math.pow(this.friccionAgua, dt * 60);
+      if (seMueve && this.velocidadVertical > 1.2) {
+        this.velocidadVertical = 1.2;
+      }
     } else {
       this.velocidadVertical -= this.gravedad * dt;
       this.velocidadVertical *= Math.pow(this.friccionAire, dt * 60);
@@ -253,11 +278,11 @@ export class JugadorSimple {
     }
   }
 
-  private applyFrictionAndGravity(dt: number): void {
+  private applyFrictionAndGravity(dt: number, factorGravedadAgua = 1.0): void {
     const estaBajoAgua = this.raiz.position.y < this.nivelAgua;
     if (estaBajoAgua) {
       const profundidad = this.nivelAgua - this.raiz.position.y;
-      this.velocidadVertical += (this.flotabilidad * profundidad - this.gravedad * 0.4) * dt;
+      this.velocidadVertical += (this.flotabilidad * profundidad - this.gravedad * factorGravedadAgua) * dt;
       this.velocidadVertical *= Math.pow(this.friccionAgua, dt * 60);
     } else {
       this.velocidadVertical -= this.gravedad * dt;
@@ -289,23 +314,50 @@ export class JugadorSimple {
     return 'spike';
   }
 
-  tryHitBall(
+  tryPaseAlto(
     balon: Balon,
     ejeX = 0,
     ejeZ = 0,
-    camara?: THREE.PerspectiveCamera,
   ): boolean {
     const dist = this.raiz.position.distanceTo(balon.posicion);
     const rangoEfectivo = this.indiceJugador === 0 ? this.stats.rangoGolpeo * 1.25 : this.stats.rangoGolpeo;
     if (dist > rangoEfectivo) return false;
 
-    const resuelto = resolveHitBall({
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.raiz.quaternion);
+
+    const resuelto = resolvePaseAlto({
       balon,
       posicionJugador: this.raiz.position,
       signoAtaque: this.signoAtaque,
       contadorToques: this.contadorToques,
       estadisticas: this.stats,
-      intencion: { ejeX, ejeZ, camara },
+      intencion: { ejeX, ejeZ, direccionJugador: forward },
+    });
+
+    if (!resuelto) return false;
+    this.contadorToques++;
+    this.reproducirAnimacion("golpear");
+    return true;
+  }
+
+  tryAtaque(
+    balon: Balon,
+    ejeX = 0,
+    ejeZ = 0,
+  ): boolean {
+    const dist = this.raiz.position.distanceTo(balon.posicion);
+    const rangoEfectivo = this.indiceJugador === 0 ? this.stats.rangoGolpeo * 1.25 : this.stats.rangoGolpeo;
+    if (dist > rangoEfectivo) return false;
+
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.raiz.quaternion);
+
+    const resuelto = resolveAtaque({
+      balon,
+      posicionJugador: this.raiz.position,
+      signoAtaque: this.signoAtaque,
+      contadorToques: this.contadorToques,
+      estadisticas: this.stats,
+      intencion: { ejeX, ejeZ, direccionJugador: forward },
     });
 
     if (!resuelto) return false;
@@ -319,7 +371,7 @@ export class JugadorSimple {
   }
 
   resetForGoal(): void {
-    this.raiz.position.set(this.inicioX, -1.0, this.inicioZ);
+    this.raiz.position.set(this.inicioX, -1.5, this.inicioZ);
     this.velocidadVertical = 0;
     this.contadorToques = 0;
     this.staminaActual = this.staminaMaxima;

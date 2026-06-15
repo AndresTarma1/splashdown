@@ -10,13 +10,19 @@ export function cargarModeloPiscina(
   alCargar: (modelo: THREE.Group) => void,
 ): void {
   cargador.load(
-    "/assets/swimming_pool.glb",
+    "/assets/swimming_pool2.glb",
     (gltf) => {
       const modeloPiscina = gltf.scene;
       const escalaPiscina = 3.5;
       modeloPiscina.scale.set(escalaPiscina, escalaPiscina, escalaPiscina);
       modeloPiscina.position.set(0, 0, 0);
 
+      modeloPiscina.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.receiveShadow = true;
+          child.castShadow = true;
+        }
+      });
       escena.add(modeloPiscina);
       modeloPiscina.updateMatrixWorld(true);
       updateBoundsFromWater(modeloPiscina);
@@ -39,6 +45,12 @@ export function cargarRedVoleibol(escena: THREE.Scene): void {
       const modelo = gltf.scene;
       modelo.scale.set(0.24, 0.1, 0.5);
       modelo.position.set(0, -0.9, 0);
+      modelo.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+        }
+      });
       escena.add(modelo);
     },
     (xhr) => {
