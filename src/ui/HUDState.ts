@@ -1,12 +1,13 @@
-export interface HUDState {
-  p1Score: number;
-  p2Score: number;
-  p1Stamina: number;
-  p2Stamina: number;
-  p1TouchCount: number;
-  p2TouchCount: number;
-  p1TouchPhase: string;
-  p2TouchPhase: string;
-  goalMessage: string;
-  winner: string | null;
+export interface EstadoHUD {
+  puntuacionP1: number;
+  puntuacionP2: number;
+  staminaP1: number;
+  staminaP2: number;
+  toquesP1: number;
+  toquesP2: number;
+  faseToqueP1: string;
+  faseToqueP2: string;
+  mensajeGol: string;
+  ganador: string | null;
+  modoCamara: string;
 }

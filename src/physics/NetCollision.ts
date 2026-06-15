@@ -1,37 +1,37 @@
 import * as THREE from "three";
 
-const NET_BOX = new THREE.Box3(
+const CAJA_RED = new THREE.Box3(
   new THREE.Vector3(-6.5, -0.9, -0.2),
   new THREE.Vector3(6.5, 1.5, 0.2),
 );
 
-export function resolveNetCollision(
-  ballPos: THREE.Vector3,
-  ballVel: THREE.Vector3,
-  radius: number,
+export function resolverColisionRed(
+  posBalon: THREE.Vector3,
+  velBalon: THREE.Vector3,
+  radio: number,
 ): boolean {
-  if (ballPos.y > NET_BOX.max.y + radius) {
+  if (posBalon.y > CAJA_RED.max.y + radio) {
     return false;
   }
 
-  const expandedNetBox = new THREE.Box3(
+  const cajaRedExpandida = new THREE.Box3(
     new THREE.Vector3(
-      NET_BOX.min.x - radius,
-      NET_BOX.min.y - radius,
-      NET_BOX.min.z - radius,
+      CAJA_RED.min.x - radio,
+      CAJA_RED.min.y - radio,
+      CAJA_RED.min.z - radio,
     ),
     new THREE.Vector3(
-      NET_BOX.max.x + radius,
-      NET_BOX.max.y + radius,
-      NET_BOX.max.z + radius,
+      CAJA_RED.max.x + radio,
+      CAJA_RED.max.y + radio,
+      CAJA_RED.max.z + radio,
     ),
   );
 
-  if (!expandedNetBox.containsPoint(ballPos)) {
+  if (!cajaRedExpandida.containsPoint(posBalon)) {
     return false;
   }
 
-  ballVel.x *= -0.5;
-  ballVel.z *= -0.5;
+  velBalon.x *= -0.5;
+  velBalon.z *= -0.5;
   return true;
 }

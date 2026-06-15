@@ -1,333 +1,342 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { InputManager } from "../InputManager";
-import { SimplePlayer } from "../entities/SimplePlayer";
-import { Ball } from "../entities/Ball";
-import { NpcController } from "../entities/NpcController";
-import { scoreState, WIN_SCORE } from "../utilidades/GameState";
-import { loadPoolModel, loadVolleyballNet } from "./assetLoaders";
-import { setupPoolLighting } from "./lighting";
-import { resolveNetCollision } from "../physics/NetCollision";
-import { evaluateGoal, Scorer } from "../rules/ScoringRules";
-import { TackleSystem } from "../rules/TackleSystem";
+import { GestorEntradas } from "../InputManager";
+import { JugadorSimple } from "../entities/SimplePlayer";
+import { Balon } from "../entities/Ball";
+import { ControladorNPC } from "../entities/NpcController";
+import { estadoPuntuacion, PUNTUACION_VICTORIA } from "../utilidades/GameState";
+import { cargarModeloPiscina, cargarRedVoleibol } from "./assetLoaders";
+import { configurarIluminacionPiscina } from "./lighting";
+import { resolverColisionRed } from "../physics/NetCollision";
+import { evaluateGoal, Anotador } from "../rules/ScoringRules";
+import { SistemaTacleo } from "../rules/TackleSystem";
+import { applyBallMagnet } from "../rules/PassSystem";
+import { ControladorCamara } from "./CameraController";
 
-export class PoolScene {
-  scene: THREE.Scene;
-  camera: THREE.PerspectiveCamera;
-  renderer: THREE.WebGLRenderer;
-  controls: OrbitControls;
-  poolModel: THREE.Group | null = null;
-  mixer: THREE.AnimationMixer | null = null;
-  playerOne: SimplePlayer | null = null;
-  playerTwo: SimplePlayer | null = null;
-  ball: Ball | null = null;
+export class EscenaPiscina {
+  escena: THREE.Scene;
+  camara: THREE.PerspectiveCamera;
+  renderizador: THREE.WebGLRenderer;
+  controladorCamara: ControladorCamara;
+  modeloPiscina: THREE.Group | null = null;
+  mezclador: THREE.AnimationMixer | null = null;
+  jugadorUno: JugadorSimple | null = null;
+  jugadorDos: JugadorSimple | null = null;
+  balon: Balon | null = null;
 
-  goalTimer = 0;
-  goalSide: Scorer | null = null;
-  goalMessage = "";
-  gameActive = true;
+  temporizadorGol = 0;
+  ladoGol: Anotador | null = null;
+  mensajeGol = "";
+  juegoActivo = true;
 
-  private npcController: NpcController | null = null;
-  private readonly tackleSystem = new TackleSystem();
-  private cameraSide = 1;
-  private readonly cameraLerpSpeed = 2;
-  private readonly goalPauseMs = 2500;
+  private controladorNPC: ControladorNPC | null = null;
+  private readonly sistemaTacleo = new SistemaTacleo();
+  private readonly pausaGolMs = 2500;
+  private ready = false;
 
-  constructor(container: HTMLElement) {
-    this.scene = this.createScene();
-    this.camera = this.createCamera(container);
-    this.renderer = this.createRenderer(container);
-    this.controls = this.createControls();
+  constructor(contenedor: HTMLElement) {
+    this.escena = this.createScene();
+    this.camara = this.createCamera(contenedor);
+    this.renderizador = this.createRenderer(contenedor);
+    this.controladorCamara = this.createCameraController();
 
-    setupPoolLighting(this.scene);
-    loadPoolModel(this.scene, (model) => {
-      this.poolModel = model;
+    configurarIluminacionPiscina(this.escena);
+    cargarModeloPiscina(this.escena, (modelo) => {
+      this.modeloPiscina = modelo;
     });
-    loadVolleyballNet(this.scene);
-    this.createPlayers();
-    this.ball = new Ball(this.scene);
+    cargarRedVoleibol(this.escena);
 
-    window.addEventListener("resize", () => this.onResize(container));
+    this.initAsync();
+
+    window.addEventListener("resize", () => this.onResize(contenedor));
   }
 
-  update(dt: number, input: InputManager): void {
-    this.controls.update();
+  private async initAsync(): Promise<void> {
+    await this.createPlayers();
+    this.balon = new Balon(this.escena);
+    this.ready = true;
+  }
 
-    if (!this.gameActive) {
-      this.updateGoalPause(dt, input);
+  update(dt: number, entrada: GestorEntradas): void {
+    if (!this.ready) return;
+
+    if (this.controladorNPC && entrada.consumeToggleCameraPressed()) {
+      this.controladorCamara.toggleMode();
+    }
+
+    if (!this.juegoActivo) {
+      this.updateGoalPause(dt, entrada);
       return;
     }
 
-    const wasP1Tackling = (this.playerOne?.tackleActiveTimer ?? 0) > 0;
-    const wasP2Tackling = (this.playerTwo?.tackleActiveTimer ?? 0) > 0;
+    const estabaP1Tacleando = (this.jugadorUno?.temporizadorTacleoActivo ?? 0) > 0;
+    const estabaP2Tacleando = (this.jugadorDos?.temporizadorTacleoActivo ?? 0) > 0;
 
-    this.handlePlayerOneInput(dt, input);
-    this.handlePlayerTwoInput(dt, input);
-    this.resolveTackleOutcomes(wasP1Tackling, wasP2Tackling);
-    this.updateBallAndRules(dt, input);
-    this.updateCamera(dt);
-    this.mixer?.update(dt);
+    this.handlePlayerOneInput(dt, entrada);
+    this.handlePlayerTwoInput(dt, entrada);
+    this.resolveTackleResults(estabaP1Tacleando, estabaP2Tacleando);
+    this.updateBallAndRules(dt, entrada);
+    this.controladorCamara.update(
+      dt,
+      this.balon?.posicion,
+      this.jugadorUno?.raiz.position,
+    );
+    this.mezclador?.update(dt);
   }
 
   private createScene(): THREE.Scene {
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xa9ddff);
-    scene.fog = new THREE.Fog(0xa9ddff, 24, 120);
-    return scene;
+    const escena = new THREE.Scene();
+    escena.background = new THREE.Color(0xa9ddff);
+    escena.fog = new THREE.Fog(0xa9ddff, 24, 120);
+    return escena;
   }
 
-  private createCamera(container: HTMLElement): THREE.PerspectiveCamera {
-    const camera = new THREE.PerspectiveCamera(
+  private createCamera(contenedor: HTMLElement): THREE.PerspectiveCamera {
+    const camara = new THREE.PerspectiveCamera(
       45,
-      container.clientWidth / container.clientHeight,
+      contenedor.clientWidth / contenedor.clientHeight,
       0.1,
       1000,
     );
-    camera.position.set(28, 8, 0);
-    camera.lookAt(new THREE.Vector3(0, 1, 0));
-    return camera;
+    camara.position.set(28, 8, 0);
+    camara.lookAt(new THREE.Vector3(0, 1, 0));
+    return camara;
   }
 
-  private createRenderer(container: HTMLElement): THREE.WebGLRenderer {
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.shadowMap.enabled = true;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.45;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    container.appendChild(renderer.domElement);
-    return renderer;
+  private createRenderer(contenedor: HTMLElement): THREE.WebGLRenderer {
+    const renderizador = new THREE.WebGLRenderer({ antialias: true });
+    renderizador.setSize(contenedor.clientWidth, contenedor.clientHeight);
+    renderizador.shadowMap.enabled = true;
+    renderizador.toneMapping = THREE.ACESFilmicToneMapping;
+    renderizador.toneMappingExposure = 1.45;
+    renderizador.outputColorSpace = THREE.SRGBColorSpace;
+    contenedor.appendChild(renderizador.domElement);
+    return renderizador;
   }
 
-  private createControls(): OrbitControls {
-    const controls = new OrbitControls(this.camera, this.renderer.domElement);
-    controls.target.set(0, 0, 0);
-    controls.enableRotate = false;
-    controls.enableZoom = false;
-    controls.enablePan = false;
-    controls.update();
-    return controls;
+  private createCameraController(): ControladorCamara {
+    const controles = new OrbitControls(this.camara, this.renderizador.domElement);
+    controles.target.set(0, 0, 0);
+    controles.enableRotate = false;
+    controles.enableZoom = false;
+    controles.enablePan = false;
+    controles.update();
+    return new ControladorCamara(this.camara, controles);
   }
 
-  private createPlayers(): void {
-    this.playerOne = new SimplePlayer({
-      startX: -3.2,
-      startZ: 5,
-      bodyColor: 0x1d6fb5,
-      accentColor: 0xeaf6ff,
-      playerIndex: 0,
-      maxStamina: 100,
+  private async createPlayers(): Promise<void> {
+    this.jugadorUno = await JugadorSimple.create({
+      inicioX: -3.2,
+      inicioZ: 5,
+      personaje: "andres",
+      indiceJugador: 0,
     });
 
-    this.playerTwo = new SimplePlayer({
-      startX: 3.2,
-      startZ: -5,
-      bodyColor: 0xd85f57,
-      accentColor: 0xffefe8,
-      playerIndex: 1,
-      maxStamina: 100,
+    this.jugadorDos = await JugadorSimple.create({
+      inicioX: 3.2,
+      inicioZ: -5,
+      personaje: "esteban",
+      indiceJugador: 1,
     });
 
-    this.npcController = new NpcController(this.playerTwo);
-    this.scene.add(this.playerOne.root);
-    this.scene.add(this.playerTwo.root);
+    this.controladorNPC = new ControladorNPC(this.jugadorDos);
+    this.escena.add(this.jugadorUno.raiz);
+    this.escena.add(this.jugadorDos.raiz);
   }
 
-  private updateGoalPause(dt: number, input: InputManager): void {
-    this.clearBufferedGameplayInput(input);
-    this.goalTimer -= dt * 1000;
-    if (this.goalTimer <= 0) {
+  private updateGoalPause(dt: number, entrada: GestorEntradas): void {
+    this.clearGameInputBuffer(entrada);
+    this.temporizadorGol -= dt * 1000;
+    if (this.temporizadorGol <= 0) {
       this.resetAfterGoal();
     }
-    this.mixer?.update(dt);
+    this.mezclador?.update(dt);
   }
 
-  private clearBufferedGameplayInput(input: InputManager): void {
-    input.consumeJumpP1Pressed();
-    input.consumeJumpP2Pressed();
-    input.consumeHitP1Pressed();
-    input.consumeHitP2Pressed();
-    input.consumeTackleP1Pressed();
-    input.consumeTackleP2Pressed();
+  private clearGameInputBuffer(entrada: GestorEntradas): void {
+    entrada.consumeJumpP1Pressed();
+    entrada.consumeJumpP2Pressed();
+    entrada.consumeHitP1Pressed();
+    entrada.consumeHitP2Pressed();
+    entrada.consumeTackleP1Pressed();
+    entrada.consumeTackleP2Pressed();
   }
 
-  private handlePlayerOneInput(dt: number, input: InputManager): void {
-    if (!this.playerOne) {
-      return;
-    }
+  private handlePlayerOneInput(dt: number, entrada: GestorEntradas): void {
+    if (!this.jugadorUno) return;
 
-    if (input.consumeTackleP1Pressed()) {
-      this.tackleSystem.startTackle(
-        this.playerOne,
-        input.getP1MoveAxisX(),
-        input.getP1MoveAxisZ(),
+    if (entrada.consumeTackleP1Pressed()) {
+      this.sistemaTacleo.startTackle(
+        this.jugadorUno,
+        entrada.getMoveAxisP1X(),
+        entrada.getMoveAxisP1Z(),
         "P1",
-        this.camera,
+        this.camara,
       );
     }
 
-    this.playerOne.update(
+    this.jugadorUno.update(
       dt,
-      input.getP1MoveAxisX(),
-      input.getP1MoveAxisZ(),
-      input.consumeJumpP1Pressed(),
-      this.camera,
+      entrada.getMoveAxisP1X(),
+      entrada.getMoveAxisP1Z(),
+      entrada.consumeJumpP1Pressed(),
+      this.camara,
     );
   }
 
-  private handlePlayerTwoInput(dt: number, input: InputManager): void {
-    if (!this.playerTwo || !this.ball) {
-      return;
-    }
+  private handlePlayerTwoInput(dt: number, entrada: GestorEntradas): void {
+    if (!this.jugadorDos || !this.balon) return;
 
-    if (this.npcController && this.playerOne) {
+    if (this.controladorNPC && this.jugadorUno) {
       this.updateNpcPlayer(dt);
       return;
     }
 
-    if (input.consumeTackleP2Pressed()) {
-      this.tackleSystem.startTackle(
-        this.playerTwo,
-        input.getP2MoveAxisX(),
-        input.getP2MoveAxisZ(),
+    if (entrada.consumeTackleP2Pressed()) {
+      this.sistemaTacleo.startTackle(
+        this.jugadorDos,
+        entrada.getMoveAxisP2X(),
+        entrada.getMoveAxisP2Z(),
         "P2",
-        this.camera,
+        this.camara,
       );
     }
 
-    this.playerTwo.update(
+    this.jugadorDos.update(
       dt,
-      input.getP2MoveAxisX(),
-      input.getP2MoveAxisZ(),
-      input.consumeJumpP2Pressed(),
-      this.camera,
+      entrada.getMoveAxisP2X(),
+      entrada.getMoveAxisP2Z(),
+      entrada.consumeJumpP2Pressed(),
+      this.camara,
     );
   }
 
   private updateNpcPlayer(dt: number): void {
-    if (!this.npcController || !this.playerOne || !this.playerTwo || !this.ball) {
+    if (!this.controladorNPC || !this.jugadorUno || !this.jugadorDos || !this.balon) {
       return;
     }
 
-    const npcInput = this.npcController.update(dt, this.ball, this.playerOne);
-    if (npcInput.tackle) {
-      this.tackleSystem.startTackle(
-        this.playerTwo,
-        npcInput.axisX,
-        npcInput.axisZ,
+    const entradaNPC = this.controladorNPC.update(dt, this.balon, this.jugadorUno);
+    if (entradaNPC.tackle) {
+      this.sistemaTacleo.startTackle(
+        this.jugadorDos,
+        entradaNPC.axisX,
+        entradaNPC.axisZ,
         "P2",
-        this.camera,
+        this.camara,
       );
     }
 
-    this.playerTwo.update(dt, npcInput.axisX, npcInput.axisZ, npcInput.jump, this.camera);
-    if (npcInput.hit && this.playerTwo.touchCount < 3 && this.playerTwo.tryHitBall(this.ball)) {
-      scoreState.lastTouchBy = "P2";
-      this.playerOne.resetTouches();
+    this.jugadorDos.update(dt, entradaNPC.axisX, entradaNPC.axisZ, entradaNPC.jump, this.camara);
+    if (entradaNPC.hit && this.jugadorDos.contadorToques < 3) {
+      if (this.jugadorDos.tryHitBall(this.balon, entradaNPC.axisX, entradaNPC.axisZ, this.camara)) {
+        estadoPuntuacion.ultimoToqueDe = "P2";
+        this.jugadorUno.resetTouches();
+      }
     }
   }
 
-  private resolveTackleOutcomes(wasP1Tackling: boolean, wasP2Tackling: boolean): void {
-    if (!this.ball || !this.playerOne || !this.playerTwo) {
+  private resolveTackleResults(estabaP1Tacleando: boolean, estabaP2Tacleando: boolean): void {
+    if (!this.balon || !this.jugadorUno || !this.jugadorDos) {
       return;
     }
 
-    this.tackleSystem.resolve(
-      this.ball,
-      this.playerOne,
-      this.playerTwo,
-      wasP1Tackling,
-      wasP2Tackling,
+    this.sistemaTacleo.resolve(
+      this.balon,
+      this.jugadorUno,
+      this.jugadorDos,
+      estabaP1Tacleando,
+      estabaP2Tacleando,
     );
   }
 
-  private updateBallAndRules(dt: number, input: InputManager): void {
-    if (!this.ball || !this.playerOne || !this.playerTwo) {
+  private updateBallAndRules(dt: number, entrada: GestorEntradas): void {
+    if (!this.balon || !this.jugadorUno || !this.jugadorDos) {
       return;
     }
 
-    const previousZ = this.ball.position.z;
-    this.ball.update(dt);
-    resolveNetCollision(this.ball.position, this.ball.velocity, this.ball.radius);
+    const zAnterior = this.balon.posicion.z;
+    this.balon.update(dt);
+    resolverColisionRed(this.balon.posicion, this.balon.velocidad, this.balon.radio);
 
-    if (this.didCrossNet(previousZ, this.ball.position.z)) {
-      this.playerOne.resetTouches();
-      this.playerTwo.resetTouches();
+    applyBallMagnet(
+      this.balon,
+      [this.jugadorUno.raiz.position, this.jugadorDos.raiz.position],
+      dt,
+    );
+
+    if (this.crossedNet(zAnterior, this.balon.posicion.z)) {
+      this.jugadorUno.resetTouches();
+      this.jugadorDos.resetTouches();
     }
 
-    const goal = evaluateGoal(this.ball, this.playerOne, this.playerTwo);
-    if (goal) {
-      this.recordGoal(goal.scorer, goal.points);
+    const gol = evaluateGoal(this.balon, this.jugadorUno, this.jugadorDos);
+    if (gol) {
+      this.registerGoal(gol.anotador, gol.puntos);
       return;
     }
 
-    if (input.consumeHitP1Pressed() && this.playerOne.touchCount < 3) {
-      if (this.playerOne.tryHitBall(this.ball)) {
-        scoreState.lastTouchBy = "P1";
-        this.playerTwo.resetTouches();
+    if (entrada.consumeHitP1Pressed() && this.jugadorUno.contadorToques < 3) {
+      if (this.jugadorUno.tryHitBall(this.balon, entrada.getMoveAxisP1X(), entrada.getMoveAxisP1Z(), this.camara)) {
+        estadoPuntuacion.ultimoToqueDe = "P1";
+        this.jugadorDos.resetTouches();
+      }
+    }
+    if (entrada.consumeHitP2Pressed() && this.jugadorDos.contadorToques < 3) {
+      if (this.jugadorDos.tryHitBall(this.balon, entrada.getMoveAxisP2X(), entrada.getMoveAxisP2Z(), this.camara)) {
+        estadoPuntuacion.ultimoToqueDe = "P2";
+        this.jugadorUno.resetTouches();
       }
     }
   }
 
-  private didCrossNet(previousZ: number, currentZ: number): boolean {
-    return (previousZ < 0 && currentZ >= 0) || (previousZ > 0 && currentZ <= 0);
+  private crossedNet(zAnterior: number, zActual: number): boolean {
+    return (zAnterior < 0 && zActual >= 0) || (zAnterior > 0 && zActual <= 0);
   }
 
-  private updateCamera(dt: number): void {
-    if (this.ball) {
-      const targetSide = this.ball.position.z < 0 ? -1 : 1;
-      this.cameraSide += (targetSide - this.cameraSide) * Math.min(1, this.cameraLerpSpeed * dt);
-      const camZ = this.cameraSide * 2;
-      this.camera.position.z += (camZ - this.camera.position.z) * Math.min(1, this.cameraLerpSpeed * dt);
-    }
-
-    this.controls.target.set(0, 1, 0);
-    this.camera.lookAt(0, 1, 0);
-  }
-
-  private recordGoal(scorer: Scorer, points = 1): void {
-    if (scorer === "P1") {
-      scoreState.p1 += points;
+  private registerGoal(anotador: Anotador, puntos = 1): void {
+    if (anotador === "P1") {
+      estadoPuntuacion.p1 += puntos;
     } else {
-      scoreState.p2 += points;
+      estadoPuntuacion.p2 += puntos;
     }
 
-    if (scoreState.p1 >= WIN_SCORE) {
-      scoreState.winner = "P1";
-    } else if (scoreState.p2 >= WIN_SCORE) {
-      scoreState.winner = "P2";
+    if (estadoPuntuacion.p1 >= PUNTUACION_VICTORIA) {
+      estadoPuntuacion.ganador = "P1";
+    } else if (estadoPuntuacion.p2 >= PUNTUACION_VICTORIA) {
+      estadoPuntuacion.ganador = "P2";
     }
 
-    this.goalSide = scorer;
-    this.goalMessage = `${scorer} scores ${points} pt${points > 1 ? "s" : ""}!`;
-    this.goalTimer = this.goalPauseMs;
-    this.gameActive = false;
+    this.ladoGol = anotador;
+    this.mensajeGol = `${anotador} anota ${puntos} pt${puntos > 1 ? "s" : ""}!`;
+    this.temporizadorGol = this.pausaGolMs;
+    this.juegoActivo = false;
   }
 
   private resetAfterGoal(): void {
-    if (this.ball) {
-      if (this.goalSide === "P2") {
-        this.ball.velocity.set(0, 2, -0.5);
-        this.ball.position.set(1.5, 6, -3);
+    if (this.balon) {
+      if (this.ladoGol === "P2") {
+        this.balon.velocidad.set(0, 2, -0.5);
+        this.balon.posicion.set(1.5, 6, -3);
       } else {
-        this.ball.velocity.set(0, 2, 0.5);
-        this.ball.position.set(-1.5, 6, 3);
+        this.balon.velocidad.set(0, 2, 0.5);
+        this.balon.posicion.set(-1.5, 6, 3);
       }
     }
 
-    this.playerOne?.resetForGoal();
-    this.playerTwo?.resetForGoal();
-    scoreState.lastTouchBy = null;
-    this.goalSide = null;
-    this.goalMessage = "";
-    this.gameActive = true;
+    this.jugadorUno?.resetForGoal();
+    this.jugadorDos?.resetForGoal();
+    estadoPuntuacion.ultimoToqueDe = null;
+    this.ladoGol = null;
+    this.mensajeGol = "";
+    this.juegoActivo = true;
   }
 
-  private onResize(container: HTMLElement): void {
-    const width = container.clientWidth;
-    const height = container.clientHeight;
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+  private onResize(contenedor: HTMLElement): void {
+    const ancho = contenedor.clientWidth;
+    const alto = contenedor.clientHeight;
+    this.camara.aspect = ancho / alto;
+    this.camara.updateProjectionMatrix();
+    this.renderizador.setSize(ancho, alto);
   }
 }

@@ -1,23 +1,23 @@
 import * as THREE from "three";
 
-export function tintPoolModel(model: THREE.Group): void {
-  model.traverse((child) => {
+export function teñirModeloPiscina(modeloPiscina: THREE.Group): void {
+  modeloPiscina.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) {
       return;
     }
 
     if (Array.isArray(child.material)) {
       child.material = child.material.map((material) =>
-        tintPoolMaterial(child.name, material),
+        teñirMaterialPiscina(child.name, material),
       );
     } else {
-      child.material = tintPoolMaterial(child.name, child.material);
+      child.material = teñirMaterialPiscina(child.name, child.material);
     }
   });
 }
 
-function tintPoolMaterial(meshName: string, material: THREE.Material): THREE.Material {
-  const clone = material.clone() as THREE.Material & {
+function teñirMaterialPiscina(nombreMalla: string, material: THREE.Material): THREE.Material {
+  const clon = material.clone() as THREE.Material & {
     color?: THREE.Color;
     emissive?: THREE.Color;
     emissiveIntensity?: number;
@@ -26,37 +26,37 @@ function tintPoolMaterial(meshName: string, material: THREE.Material): THREE.Mat
     transparent?: boolean;
     opacity?: number;
   };
-  const name = `${meshName} ${material.name}`.toLowerCase();
+  const nombre = `${nombreMalla} ${material.name}`.toLowerCase();
 
-  if (clone.color) {
-    if (name.includes("water")) {
-      clone.color = new THREE.Color(0x2f9fe6);
-    } else if (name.includes("edge")) {
-      clone.color = new THREE.Color(0xe8f4ff);
-    } else if (name.includes("tile") || name.includes("pool")) {
-      clone.color = new THREE.Color(0x6ec3ff);
-    } else if (name.includes("stone")) {
-      clone.color = new THREE.Color(0xb9c2cc);
-    } else if (name.includes("floor")) {
-      clone.color = new THREE.Color(0x2f3f56);
+  if (clon.color) {
+    if (nombre.includes("water")) {
+      clon.color = new THREE.Color(0x2f9fe6);
+    } else if (nombre.includes("edge")) {
+      clon.color = new THREE.Color(0xe8f4ff);
+    } else if (nombre.includes("tile") || nombre.includes("pool")) {
+      clon.color = new THREE.Color(0x6ec3ff);
+    } else if (nombre.includes("stone")) {
+      clon.color = new THREE.Color(0xb9c2cc);
+    } else if (nombre.includes("floor")) {
+      clon.color = new THREE.Color(0x2f3f56);
     }
   }
 
-  if (clone.roughness !== undefined) {
-    clone.roughness = name.includes("water") ? 0.12 : 0.82;
+  if (clon.roughness !== undefined) {
+    clon.roughness = nombre.includes("water") ? 0.12 : 0.82;
   }
-  if (clone.metalness !== undefined) {
-    clone.metalness = 0.0;
+  if (clon.metalness !== undefined) {
+    clon.metalness = 0.0;
   }
-  if (name.includes("water") && clone.emissive) {
-    clone.emissive = new THREE.Color(0x0d3558);
-    clone.emissiveIntensity = 0.18;
+  if (nombre.includes("water") && clon.emissive) {
+    clon.emissive = new THREE.Color(0x0d3558);
+    clon.emissiveIntensity = 0.18;
   }
-  if (name.includes("water") && clone.transparent !== undefined) {
-    clone.transparent = true;
-    clone.opacity = 0.95;
+  if (nombre.includes("water") && clon.transparent !== undefined) {
+    clon.transparent = true;
+    clon.opacity = 0.95;
   }
 
-  clone.needsUpdate = true;
-  return clone;
+  clon.needsUpdate = true;
+  return clon;
 }

@@ -1,296 +1,335 @@
 import * as THREE from "three";
-import { currentBounds } from "../utilidades/GameState";
-import { Ball } from "./Ball";
+import { limitesActuales } from "../utilidades/GameState";
+import { Balon } from "./Ball";
+import { resolveHitBall } from "../rules/PassSystem";
+import { cargarVisualesJugador } from "./playerVisuals";
+import { obtenerEstadisticasPersonaje } from "./CharacterTypes";
+import type { EstadisticasPersonaje, IdPersonaje } from "./CharacterTypes";
+import type { FaseToque } from "../rules/PassSystem";
 
-export interface SimplePlayerOptions {
-  startX: number;
-  startZ: number;
-  bodyColor: number;
-  accentColor: number;
-  playerIndex?: number;
-  maxStamina?: number;
-  attackSign?: number;
+export interface OpcionesJugadorSimple {
+  inicioX: number;
+  inicioZ: number;
+  personaje: IdPersonaje;
+  indiceJugador?: number;
+  signoAtaque?: number;
 }
 
-export type TouchPhase = 'idle' | 'reception' | 'setup' | 'spike';
+type AnimJugador = "idle" | "nadar" | "correr" | "saltar" | "golpear" | "taclear";
 
-export class SimplePlayer {
-  readonly root: THREE.Group;
-  readonly playerIndex: number;
-  readonly label: 'P1' | 'P2';
-  readonly startX: number;
-  readonly startZ: number;
-  private readonly body: THREE.Mesh;
-  private readonly moveSpeed = 6.0;
-  private readonly jumpForce = 12.0;
-  private readonly gravity = 18;
-  private verticalVelocity = 0;
+const MAPA_ANIMACIONES: Record<AnimJugador, string[]> = {
+  idle: ["Flotar", "TomandoCafe"],
+  nadar: ["Nadar"],
+  correr: ["Correr", "CorreConBalon", "correrConBalon"],
+  saltar: ["Saltar", "Salto", "SaltarConFuerza", "SaltoCargado"],
+  golpear: ["GolpearBalon", "PasarBalon"],
+  taclear: ["Tacklear"],
+};
+
+export class JugadorSimple {
+  readonly raiz: THREE.Group;
+  readonly indiceJugador: number;
+  readonly etiqueta: 'P1' | 'P2';
+  readonly inicioX: number;
+  readonly inicioZ: number;
+  readonly stats: EstadisticasPersonaje;
+  private readonly cuerpo: THREE.Mesh;
+  private readonly colorCuerpo: number;
+  private readonly mezclador: THREE.AnimationMixer;
+  private readonly animaciones: Map<string, THREE.AnimationClip>;
+  private accionActual: THREE.AnimationAction | null = null;
+  private animActual: AnimJugador | null = null;
+  private readonly gravedad = 18;
+  private velocidadVertical = 0;
   private readonly nivelAgua = 0.0;
   private readonly flotabilidad = 22;
   private readonly friccionAgua = 0.85;
   private readonly friccionAire = 0.99;
 
-  readonly maxStamina: number;
-  currentStamina: number;
-  touchCount: number = 0;
-  attackSign: number = 1;
-  private readonly staminaDrain = 8;
-  private readonly staminaRegen = 4;
-  private readonly lowStaminaMultiplier = 0.4;
-  private readonly hitRange = 2.0; // Rango más generoso para un control perfecto
-  private readonly hitForce = 12;
-  private readonly spikeForce = 22;
+  readonly staminaMaxima: number;
+  staminaActual: number;
+  contadorToques: number = 0;
+  signoAtaque: number = 1;
+  private readonly multiplicadorPocaStamina = 0.4;
 
-  // Propiedades de Tacleo y Aturdimiento
-  stunTimer = 0;
-  tackleCooldown = 0;
-  tackleActiveTimer = 0;
-  tackleDashDir = new THREE.Vector3();
-  private readonly bodyColor: number;
+  temporizadorAturdimiento = 0;
+  enfriamientoTacleo = 0;
+  temporizadorTacleoActivo = 0;
+  direccionDashTacleo = new THREE.Vector3();
 
-  constructor(options: SimplePlayerOptions) {
-    this.playerIndex = options.playerIndex ?? 0;
-    this.label = this.playerIndex === 0 ? 'P1' : 'P2';
-    this.startX = options.startX;
-    this.startZ = options.startZ;
-    this.maxStamina = options.maxStamina ?? 100;
-    this.currentStamina = this.maxStamina;
-    this.attackSign = options.attackSign ?? (options.startZ > 0 ? -1 : 1);
-    this.bodyColor = options.bodyColor;
-    this.root = new THREE.Group();
-    this.root.name = this.playerIndex === 0 ? "PlayerOne" : "PlayerTwo";
-
-    const bodyGeometry = new THREE.CapsuleGeometry(0.32, 0.9, 4, 8);
-    const bodyMaterial = new THREE.MeshStandardMaterial({
-      color: options.bodyColor,
-      roughness: 0.45,
-      metalness: 0.0,
-    });
-    this.body = new THREE.Mesh(bodyGeometry, bodyMaterial);
-    this.body.castShadow = true;
-    this.body.receiveShadow = true;
-    this.root.add(this.body);
-
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.22, 16, 16),
-      new THREE.MeshStandardMaterial({ color: options.accentColor, roughness: 0.55 }),
-    );
-    head.position.set(0, 0.8, 0);
-    head.castShadow = true;
-    head.receiveShadow = true;
-    this.root.add(head);
-
-    const arm = new THREE.Mesh(
-      new THREE.BoxGeometry(0.8, 0.12, 0.12),
-      new THREE.MeshStandardMaterial({ color: options.bodyColor, roughness: 0.5 }),
-    );
-    arm.position.set(0, 0.1, 0);
-    arm.castShadow = true;
-    arm.receiveShadow = true;
-    this.root.add(arm);
-
-    this.root.position.set(options.startX, -1.0, options.startZ);
+  private constructor(
+    opciones: OpcionesJugadorSimple,
+    raiz: THREE.Group,
+    cuerpo: THREE.Mesh,
+    mezclador: THREE.AnimationMixer,
+    animaciones: Map<string, THREE.AnimationClip>,
+  ) {
+    this.stats = obtenerEstadisticasPersonaje(opciones.personaje);
+    this.indiceJugador = opciones.indiceJugador ?? 0;
+    this.etiqueta = this.indiceJugador === 0 ? 'P1' : 'P2';
+    this.inicioX = opciones.inicioX;
+    this.inicioZ = opciones.inicioZ;
+    this.staminaMaxima = this.stats.staminaMaxima;
+    this.staminaActual = this.staminaMaxima;
+    this.signoAtaque = opciones.signoAtaque ?? (opciones.inicioZ > 0 ? -1 : 1);
+    this.raiz = raiz;
+    this.cuerpo = cuerpo;
+    this.mezclador = mezclador;
+    this.animaciones = animaciones;
+    this.colorCuerpo = (cuerpo.material as THREE.MeshStandardMaterial)?.color?.getHex?.() ?? 0x888888;
+    this.raiz.name = this.indiceJugador === 0 ? "JugadorUno" : "JugadorDos";
+    this.raiz.position.set(opciones.inicioX, -1.0, opciones.inicioZ);
+    this.reproducirAnimacion("idle");
   }
 
-  tryTackle(axisX: number, axisZ: number, camera?: THREE.PerspectiveCamera): boolean {
-    if (this.tackleCooldown > 0 || this.stunTimer > 0 || this.tackleActiveTimer > 0) return false;
+  static async create(opciones: OpcionesJugadorSimple): Promise<JugadorSimple> {
+    const visuales = await cargarVisualesJugador(opciones.personaje);
+    return new JugadorSimple(
+      opciones,
+      visuales.raiz,
+      visuales.cuerpo,
+      visuales.mezclador,
+      visuales.animaciones,
+    );
+  }
 
-    this.tackleCooldown = 1.8; // Cooldown de tacleo
-    this.tackleActiveTimer = 0.22; // Duración del Dash
+  private reproducirAnimacion(anim: AnimJugador): void {
+    if (this.animActual === anim) return;
+    this.animActual = anim;
 
-    // Calcular dirección del dash
-    let dashDir = new THREE.Vector3();
-    if (camera && (axisX !== 0 || axisZ !== 0)) {
-      const forward = new THREE.Vector3();
-      camera.getWorldDirection(forward);
-      forward.y = 0;
-      forward.normalize();
-      const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-      dashDir.addScaledVector(forward, -axisZ).addScaledVector(right, axisX).normalize();
+    const nombres = MAPA_ANIMACIONES[anim];
+    for (const nombre of nombres) {
+      const clip = this.animaciones.get(nombre);
+      if (clip) {
+        if (this.accionActual) this.accionActual.stop();
+        this.accionActual = this.mezclador.clipAction(clip);
+        this.accionActual.play();
+        return;
+      }
+    }
+  }
+
+  private setCuerpoColor(hex: number): void {
+    if (this.cuerpo.material && 'color' in this.cuerpo.material) {
+      (this.cuerpo.material as THREE.MeshStandardMaterial).color.setHex(hex);
+    }
+  }
+
+  tryTackle(ejeX: number, ejeZ: number, camara?: THREE.PerspectiveCamera): boolean {
+    if (this.enfriamientoTacleo > 0 || this.temporizadorAturdimiento > 0 || this.temporizadorTacleoActivo > 0) return false;
+
+    this.enfriamientoTacleo = this.stats.enfriamientoTacleo;
+    this.temporizadorTacleoActivo = this.stats.duracionTacleo;
+
+    let dirDash = new THREE.Vector3();
+    if (camara && (ejeX !== 0 || ejeZ !== 0)) {
+      const adelante = new THREE.Vector3();
+      camara.getWorldDirection(adelante);
+      adelante.y = 0;
+      adelante.normalize();
+      const derecha = new THREE.Vector3().crossVectors(adelante, new THREE.Vector3(0, 1, 0)).normalize();
+      dirDash.addScaledVector(adelante, -ejeZ).addScaledVector(derecha, ejeX).normalize();
     } else {
-      dashDir.set(axisX, 0, axisZ);
+      dirDash.set(ejeX, 0, ejeZ);
     }
 
-    if (dashDir.lengthSq() === 0) {
-      dashDir.set(0, 0, this.attackSign);
+    if (dirDash.lengthSq() === 0) {
+      dirDash.set(0, 0, this.signoAtaque);
     }
-    dashDir.normalize();
-    this.tackleDashDir.copy(dashDir);
+    dirDash.normalize();
+    this.direccionDashTacleo.copy(dirDash);
 
     return true;
   }
 
-  update(dt: number, axisX: number, axisZ: number, jumpPressed: boolean, camera?: THREE.PerspectiveCamera): void {
+  update(dt: number, ejeX: number, ejeZ: number, saltoPresionado: boolean, camara?: THREE.PerspectiveCamera): void {
     if (dt > 0.1) dt = 0.1;
 
-    // Actualizar temporizadores
-    if (this.stunTimer > 0) {
-      this.stunTimer -= dt;
-      (this.body.material as THREE.MeshStandardMaterial).color.setHex(0x555555); // Gris cuando está aturdido
-      // No se puede mover
+    this.mezclador.update(dt);
+
+    if (this.temporizadorAturdimiento > 0) {
+      this.temporizadorAturdimiento -= dt;
+      this.setCuerpoColor(0x555555);
+      this.reproducirAnimacion("idle");
       this.applyFrictionAndGravity(dt);
       return;
     }
 
-    if (this.tackleCooldown > 0) {
-      this.tackleCooldown -= dt;
+    if (this.enfriamientoTacleo > 0) {
+      this.enfriamientoTacleo -= dt;
     }
 
-    const estaBajoAgua = this.root.position.y < this.nivelAgua;
+    const estaBajoAgua = this.raiz.position.y < this.nivelAgua;
 
-    if (this.tackleActiveTimer > 0) {
-      this.tackleActiveTimer -= dt;
-      (this.body.material as THREE.MeshStandardMaterial).color.setHex(0xffaa00); // Color naranja/amarillo de tacleo
-      
-      // Mover al jugador rápido en la dirección del dash
-      const tackleSpeed = 16.0;
-      this.root.position.addScaledVector(this.tackleDashDir, tackleSpeed * dt);
+    if (this.temporizadorTacleoActivo > 0) {
+      this.temporizadorTacleoActivo -= dt;
+      this.setCuerpoColor(0xffaa00);
+      this.reproducirAnimacion("taclear");
+
+      const velocidadTacleo = this.stats.velocidadTacleo;
+      this.raiz.position.addScaledVector(this.direccionDashTacleo, velocidadTacleo * dt);
       this.clampToBounds();
       this.applyFrictionAndGravity(dt);
       return;
     }
 
-    // Restaurar color normal
-    (this.body.material as THREE.MeshStandardMaterial).color.setHex(this.bodyColor);
+    this.setCuerpoColor(this.colorCuerpo);
 
-    const seMueve = axisX !== 0 || axisZ !== 0;
+    const seMueve = ejeX !== 0 || ejeZ !== 0;
 
     if (estaBajoAgua && seMueve) {
-      this.currentStamina = Math.max(0, this.currentStamina - this.staminaDrain * dt);
+      this.staminaActual = Math.max(0, this.staminaActual - this.stats.drenajeStamina * dt);
     } else {
-      this.currentStamina = Math.min(this.maxStamina, this.currentStamina + this.staminaRegen * dt);
+      this.staminaActual = Math.min(this.staminaMaxima, this.staminaActual + this.stats.regeneracionStamina * dt);
     }
 
-    const staminaFactor = this.currentStamina <= 0 ? this.lowStaminaMultiplier : 1;
-    const velocidadActual = (estaBajoAgua ? this.moveSpeed * 0.75 : this.moveSpeed) * staminaFactor;
+    const factorStamina = this.staminaActual <= 0 ? this.multiplicadorPocaStamina : 1;
+    const velocidadActual = (estaBajoAgua ? this.stats.velocidadMovimiento * 0.75 : this.stats.velocidadMovimiento) * factorStamina;
 
-    if (camera) {
-      const forward = new THREE.Vector3();
-      camera.getWorldDirection(forward);
-      forward.y = 0;
-      if (forward.lengthSq() > 0) forward.normalize();
-
-      const right = new THREE.Vector3();
-      right.crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-
-      const moveDir = new THREE.Vector3()
-        .addScaledVector(forward, -axisZ)
-        .addScaledVector(right, axisX);
-      if (moveDir.lengthSq() > 0) moveDir.normalize();
-
-      this.root.position.addScaledVector(moveDir, velocidadActual * dt);
+    if (seMueve) {
+      this.reproducirAnimacion(estaBajoAgua ? "nadar" : "correr");
     } else {
-      this.root.position.x += axisX * velocidadActual * dt;
-      this.root.position.z += axisZ * velocidadActual * dt;
+      this.reproducirAnimacion("idle");
+    }
+
+    if (camara) {
+      const adelante = new THREE.Vector3();
+      camara.getWorldDirection(adelante);
+      adelante.y = 0;
+      if (adelante.lengthSq() > 0) adelante.normalize();
+
+      const derecha = new THREE.Vector3();
+      derecha.crossVectors(adelante, new THREE.Vector3(0, 1, 0)).normalize();
+
+      const dirMovimiento = new THREE.Vector3()
+        .addScaledVector(adelante, -ejeZ)
+        .addScaledVector(derecha, ejeX);
+      if (dirMovimiento.lengthSq() > 0) dirMovimiento.normalize();
+
+      this.raiz.position.addScaledVector(dirMovimiento, velocidadActual * dt);
+    } else {
+      this.raiz.position.x += ejeX * velocidadActual * dt;
+      this.raiz.position.z += ejeZ * velocidadActual * dt;
     }
 
     this.clampToBounds();
 
     if (estaBajoAgua) {
-      const profundidad = this.nivelAgua - this.root.position.y;
-      this.verticalVelocity += (this.flotabilidad * profundidad - this.gravity * 0.4) * dt;
-      this.verticalVelocity *= Math.pow(this.friccionAgua, dt * 60);
+      const profundidad = this.nivelAgua - this.raiz.position.y;
+      this.velocidadVertical += (this.flotabilidad * profundidad - this.gravedad * 0.4) * dt;
+      this.velocidadVertical *= Math.pow(this.friccionAgua, dt * 60);
     } else {
-      this.verticalVelocity -= this.gravity * dt;
-      this.verticalVelocity *= Math.pow(this.friccionAire, dt * 60);
+      this.velocidadVertical -= this.gravedad * dt;
+      this.velocidadVertical *= Math.pow(this.friccionAire, dt * 60);
     }
 
-    if (jumpPressed) {
+    if (saltoPresionado) {
       if (estaBajoAgua || this.isOnPoolFloor()) {
-        this.verticalVelocity = this.jumpForce;
+        this.velocidadVertical = this.stats.fuerzaSalto;
+        this.reproducirAnimacion("saltar");
       }
     }
 
-    this.root.position.y += this.verticalVelocity * dt;
+    this.raiz.position.y += this.velocidadVertical * dt;
 
-    if (this.root.position.y <= currentBounds.minY) {
-      this.root.position.y = currentBounds.minY;
-      this.verticalVelocity = Math.max(0, this.verticalVelocity);
+    if (this.raiz.position.y <= limitesActuales.minY) {
+      this.raiz.position.y = limitesActuales.minY;
+      this.velocidadVertical = Math.max(0, this.velocidadVertical);
     }
 
-    if (seMueve && camera) {
-      const forward = new THREE.Vector3();
-      camera.getWorldDirection(forward);
-      forward.y = 0;
-      if (forward.lengthSq() > 0) forward.normalize();
-      const right = new THREE.Vector3();
-      right.crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-      const lookDir = new THREE.Vector3()
-        .addScaledVector(forward, -axisZ)
-        .addScaledVector(right, axisX);
-      if (lookDir.lengthSq() > 0) {
-        this.root.rotation.y = Math.atan2(lookDir.x, lookDir.z);
+    if (seMueve && camara) {
+      const adelante = new THREE.Vector3();
+      camara.getWorldDirection(adelante);
+      adelante.y = 0;
+      if (adelante.lengthSq() > 0) adelante.normalize();
+      const derecha = new THREE.Vector3();
+      derecha.crossVectors(adelante, new THREE.Vector3(0, 1, 0)).normalize();
+      const dirMirada = new THREE.Vector3()
+        .addScaledVector(adelante, -ejeZ)
+        .addScaledVector(derecha, ejeX);
+      if (dirMirada.lengthSq() > 0) {
+        this.raiz.rotation.y = Math.atan2(dirMirada.x, dirMirada.z);
       }
     }
   }
 
   private applyFrictionAndGravity(dt: number): void {
-    const estaBajoAgua = this.root.position.y < this.nivelAgua;
+    const estaBajoAgua = this.raiz.position.y < this.nivelAgua;
     if (estaBajoAgua) {
-      const profundidad = this.nivelAgua - this.root.position.y;
-      this.verticalVelocity += (this.flotabilidad * profundidad - this.gravity * 0.4) * dt;
-      this.verticalVelocity *= Math.pow(this.friccionAgua, dt * 60);
+      const profundidad = this.nivelAgua - this.raiz.position.y;
+      this.velocidadVertical += (this.flotabilidad * profundidad - this.gravedad * 0.4) * dt;
+      this.velocidadVertical *= Math.pow(this.friccionAgua, dt * 60);
     } else {
-      this.verticalVelocity -= this.gravity * dt;
-      this.verticalVelocity *= Math.pow(this.friccionAire, dt * 60);
+      this.velocidadVertical -= this.gravedad * dt;
+      this.velocidadVertical *= Math.pow(this.friccionAire, dt * 60);
     }
-    this.root.position.y += this.verticalVelocity * dt;
-    if (this.root.position.y <= currentBounds.minY) {
-      this.root.position.y = currentBounds.minY;
-      this.verticalVelocity = Math.max(0, this.verticalVelocity);
+    this.raiz.position.y += this.velocidadVertical * dt;
+    if (this.raiz.position.y <= limitesActuales.minY) {
+      this.raiz.position.y = limitesActuales.minY;
+      this.velocidadVertical = Math.max(0, this.velocidadVertical);
     }
   }
 
   private clampToBounds(): void {
-    if (this.root.position.x < currentBounds.minX) this.root.position.x = currentBounds.minX;
-    if (this.root.position.x > currentBounds.maxX) this.root.position.x = currentBounds.maxX;
-    if (this.root.position.z < currentBounds.minZ) this.root.position.z = currentBounds.minZ;
-    if (this.root.position.z > currentBounds.maxZ) this.root.position.z = currentBounds.maxZ;
+    if (this.raiz.position.x < limitesActuales.minX) this.raiz.position.x = limitesActuales.minX;
+    if (this.raiz.position.x > limitesActuales.maxX) this.raiz.position.x = limitesActuales.maxX;
+    if (this.raiz.position.z < limitesActuales.minZ) this.raiz.position.z = limitesActuales.minZ;
+    if (this.raiz.position.z > limitesActuales.maxZ) this.raiz.position.z = limitesActuales.maxZ;
+    if (this.inicioZ > 0) {
+      if (this.raiz.position.z < 0) this.raiz.position.z = 0;
+    } else {
+      if (this.raiz.position.z > 0) this.raiz.position.z = 0;
+    }
   }
 
-  get touchPhase(): TouchPhase {
-    if (this.touchCount === 0) return 'idle';
-    if (this.touchCount === 1) return 'reception';
-    if (this.touchCount === 2) return 'setup';
+  get faseToque(): FaseToque {
+    if (this.contadorToques === 0) return 'idle';
+    if (this.contadorToques === 1) return 'reception';
+    if (this.contadorToques === 2) return 'setup';
     return 'spike';
   }
 
-  tryHitBall(ball: Ball): boolean {
-    const dist = this.root.position.distanceTo(ball.position);
-    if (dist > (this.playerIndex === 0 ? this.hitRange * 1.25 : this.hitRange)) return false;
+  tryHitBall(
+    balon: Balon,
+    ejeX = 0,
+    ejeZ = 0,
+    camara?: THREE.PerspectiveCamera,
+  ): boolean {
+    const dist = this.raiz.position.distanceTo(balon.posicion);
+    const rangoEfectivo = this.indiceJugador === 0 ? this.stats.rangoGolpeo * 1.25 : this.stats.rangoGolpeo;
+    if (dist > rangoEfectivo) return false;
 
-    if (this.touchCount >= 2) {
-      // Remate (Spike): Hacia el campo rival
-      const dir = new THREE.Vector3(0, 0.4, this.attackSign);
-      dir.normalize();
-      ball.velocity.copy(dir.multiplyScalar(this.spikeForce));
-    } else {
-      // Recepción / Colocación: El balón va hacia arriba y ligeramente hacia el propio campo para poder controlarlo
-      const dir = new THREE.Vector3(0, 1.2, -this.attackSign * 0.2);
-      dir.normalize();
-      ball.velocity.copy(dir.multiplyScalar(this.hitForce));
-    }
+    const resuelto = resolveHitBall({
+      balon,
+      posicionJugador: this.raiz.position,
+      signoAtaque: this.signoAtaque,
+      contadorToques: this.contadorToques,
+      estadisticas: this.stats,
+      intencion: { ejeX, ejeZ, camara },
+    });
 
-    this.touchCount++;
+    if (!resuelto) return false;
+    this.contadorToques++;
+    this.reproducirAnimacion("golpear");
     return true;
   }
 
   resetTouches(): void {
-    this.touchCount = 0;
+    this.contadorToques = 0;
   }
 
   resetForGoal(): void {
-    this.root.position.set(this.startX, -1.0, this.startZ);
-    this.verticalVelocity = 0;
-    this.touchCount = 0;
-    this.currentStamina = this.maxStamina;
+    this.raiz.position.set(this.inicioX, -1.0, this.inicioZ);
+    this.velocidadVertical = 0;
+    this.contadorToques = 0;
+    this.staminaActual = this.staminaMaxima;
   }
 
-  get staminaPercent(): number {
-    return this.currentStamina / this.maxStamina;
+  get porcentajeStamina(): number {
+    return this.staminaActual / this.staminaMaxima;
   }
 
   private isOnPoolFloor(): boolean {
-    return Math.abs(this.root.position.y - currentBounds.minY) < 0.05;
+    return Math.abs(this.raiz.position.y - limitesActuales.minY) < 0.05;
   }
 }

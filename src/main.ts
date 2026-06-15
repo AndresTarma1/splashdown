@@ -1,4 +1,4 @@
-import { Game } from './Game';
+import { Juego } from './Game';
 
-const game = new Game(document.body);
-game.start();
+const juego = new Juego(document.body);
+juego.start();

@@ -1,27 +1,27 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { tintPoolModel } from "./modelTint";
-import { updateBoundsFromPoolWater } from "./poolBounds";
+import { teñirModeloPiscina } from "./modelTint";
+import { updateBoundsFromWater } from "./poolBounds";
 
-const loader = new GLTFLoader();
+const cargador = new GLTFLoader();
 
-export function loadPoolModel(
-  scene: THREE.Scene,
-  onLoaded: (model: THREE.Group) => void,
+export function cargarModeloPiscina(
+  escena: THREE.Scene,
+  alCargar: (modelo: THREE.Group) => void,
 ): void {
-  loader.load(
+  cargador.load(
     "/assets/swimming_pool.glb",
     (gltf) => {
-      const poolModel = gltf.scene;
-      const poolScale = 3.5;
-      poolModel.scale.set(poolScale, poolScale, poolScale);
-      poolModel.position.set(0, 0, 0);
+      const modeloPiscina = gltf.scene;
+      const escalaPiscina = 3.5;
+      modeloPiscina.scale.set(escalaPiscina, escalaPiscina, escalaPiscina);
+      modeloPiscina.position.set(0, 0, 0);
 
-      scene.add(poolModel);
-      poolModel.updateMatrixWorld(true);
-      updateBoundsFromPoolWater(poolModel);
-      tintPoolModel(poolModel);
-      onLoaded(poolModel);
+      escena.add(modeloPiscina);
+      modeloPiscina.updateMatrixWorld(true);
+      updateBoundsFromWater(modeloPiscina);
+      teñirModeloPiscina(modeloPiscina);
+      alCargar(modeloPiscina);
     },
     (xhr) => {
       console.log(`Pool: ${Math.round((xhr.loaded / xhr.total) * 100)}%`);
@@ -32,14 +32,14 @@ export function loadPoolModel(
   );
 }
 
-export function loadVolleyballNet(scene: THREE.Scene): void {
-  loader.load(
+export function cargarRedVoleibol(escena: THREE.Scene): void {
+  cargador.load(
     "/assets/volleyball_net_no_texture.glb",
     (gltf) => {
-      const model = gltf.scene;
-      model.scale.set(0.24, 0.1, 0.5);
-      model.position.set(0, -0.9, 0);
-      scene.add(model);
+      const modelo = gltf.scene;
+      modelo.scale.set(0.24, 0.1, 0.5);
+      modelo.position.set(0, -0.9, 0);
+      escena.add(modelo);
     },
     (xhr) => {
       console.log(`Volleyball Net: ${Math.round((xhr.loaded / xhr.total) * 100)}%`);

@@ -1,4 +1,4 @@
-export const HUD_STYLE = `
+export const ESTILO_HUD = `
   #splashdown-hud {
     position: absolute;
     top: 0; left: 0; right: 0; bottom: 0;
@@ -30,6 +30,17 @@ export const HUD_STYLE = `
   .hud-score .score-p1 { color: #4a9eff; }
   .hud-score .score-p2 { color: #ff6b6b; }
   .hud-score .colon { color: rgba(255,255,255,0.4); font-size: 28px; font-weight: 300; }
+  .hud-cam-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.5);
+    margin-left: 12px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: rgba(255,255,255,0.08);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
 
   .hud-player-panel {
     position: absolute;
@@ -172,25 +183,26 @@ export const HUD_STYLE = `
   }
 `;
 
-export function installHudStyles(): void {
+export function instalarEstilosHUD(): void {
   if (document.getElementById("splashdown-hud-style")) {
     return;
   }
 
-  const style = document.createElement("style");
-  style.id = "splashdown-hud-style";
-  style.textContent = HUD_STYLE;
-  document.head.appendChild(style);
+  const estilo = document.createElement("style");
+  estilo.id = "splashdown-hud-style";
+  estilo.textContent = ESTILO_HUD;
+  document.head.appendChild(estilo);
 }
 
-export function createHudRoot(): HTMLDivElement {
-  const root = document.createElement("div");
-  root.id = "splashdown-hud";
-  root.innerHTML = `
+export function crearRaizHUD(): HTMLDivElement {
+  const raiz = document.createElement("div");
+  raiz.id = "splashdown-hud";
+  raiz.innerHTML = `
     <div class="hud-score">
       <span class="score score-p1" id="hud-score-p1">0</span>
       <span class="colon">:</span>
       <span class="score score-p2" id="hud-score-p2">0</span>
+      <span class="hud-cam-label" id="hud-cam-label"></span>
     </div>
 
     <div class="hud-player-panel left">
@@ -226,5 +238,5 @@ export function createHudRoot(): HTMLDivElement {
       <button class="hud-winner-restart" id="hud-restart-btn">Play Again</button>
     </div>
   `;
-  return root;
+  return raiz;
 }

@@ -1,91 +1,94 @@
-import { createHudRoot, installHudStyles } from "./hudMarkup";
-import { HUDState } from "./HUDState";
+import { crearRaizHUD, instalarEstilosHUD } from "./hudMarkup";
+import { EstadoHUD } from "./HUDState";
 import { updateTouchDots } from "./touchIndicators";
 
 export class HUD {
-  private readonly p1ScoreEl: HTMLSpanElement;
-  private readonly p2ScoreEl: HTMLSpanElement;
-  private readonly p1StaminaBar: HTMLDivElement;
-  private readonly p2StaminaBar: HTMLDivElement;
-  private readonly p1Dots: HTMLDivElement[];
-  private readonly p2Dots: HTMLDivElement[];
-  private readonly p1TouchLabel: HTMLSpanElement;
-  private readonly p2TouchLabel: HTMLSpanElement;
-  private readonly goalOverlay: HTMLDivElement;
-  private readonly goalSub: HTMLDivElement;
-  private readonly winnerOverlay: HTMLDivElement;
-  private readonly winnerTitle: HTMLDivElement;
+  private readonly elemPuntuacionP1: HTMLSpanElement;
+  private readonly elemPuntuacionP2: HTMLSpanElement;
+  private readonly barraStaminaP1: HTMLDivElement;
+  private readonly barraStaminaP2: HTMLDivElement;
+  private readonly puntosP1: HTMLDivElement[];
+  private readonly puntosP2: HTMLDivElement[];
+  private readonly etiquetaToqueP1: HTMLSpanElement;
+  private readonly etiquetaToqueP2: HTMLSpanElement;
+  private readonly superposicionGol: HTMLDivElement;
+  private readonly subGol: HTMLDivElement;
+  private readonly superposicionGanador: HTMLDivElement;
+  private readonly tituloGanador: HTMLDivElement;
+  private readonly etiquetaCamara: HTMLSpanElement;
 
   constructor() {
-    installHudStyles();
+    instalarEstilosHUD();
 
-    const root = createHudRoot();
-    document.body.appendChild(root);
+    const raiz = crearRaizHUD();
+    document.body.appendChild(raiz);
 
-    this.p1ScoreEl = getHudElement("hud-score-p1", HTMLSpanElement);
-    this.p2ScoreEl = getHudElement("hud-score-p2", HTMLSpanElement);
-    this.p1StaminaBar = getHudElement("hud-stamina-p1", HTMLDivElement);
-    this.p2StaminaBar = getHudElement("hud-stamina-p2", HTMLDivElement);
-    this.goalOverlay = getHudElement("hud-goal", HTMLDivElement);
-    this.goalSub = getHudElement("hud-goal-sub", HTMLDivElement);
-    this.winnerOverlay = getHudElement("hud-winner", HTMLDivElement);
-    this.winnerTitle = getHudElement("hud-winner-title", HTMLDivElement);
+    this.elemPuntuacionP1 = obtenerElementoHUD("hud-score-p1", HTMLSpanElement);
+    this.elemPuntuacionP2 = obtenerElementoHUD("hud-score-p2", HTMLSpanElement);
+    this.barraStaminaP1 = obtenerElementoHUD("hud-stamina-p1", HTMLDivElement);
+    this.barraStaminaP2 = obtenerElementoHUD("hud-stamina-p2", HTMLDivElement);
+    this.superposicionGol = obtenerElementoHUD("hud-goal", HTMLDivElement);
+    this.subGol = obtenerElementoHUD("hud-goal-sub", HTMLDivElement);
+    this.superposicionGanador = obtenerElementoHUD("hud-winner", HTMLDivElement);
+    this.tituloGanador = obtenerElementoHUD("hud-winner-title", HTMLDivElement);
+    this.etiquetaCamara = obtenerElementoHUD("hud-cam-label", HTMLSpanElement);
 
-    const p1DotsContainer = getHudElement("hud-touch-p1", HTMLDivElement);
-    const p2DotsContainer = getHudElement("hud-touch-p2", HTMLDivElement);
-    this.p1Dots = Array.from(p1DotsContainer.querySelectorAll(".hud-touch-dot"));
-    this.p2Dots = Array.from(p2DotsContainer.querySelectorAll(".hud-touch-dot"));
-    this.p1TouchLabel = getRequiredChild(p1DotsContainer, ".hud-touch-label");
-    this.p2TouchLabel = getRequiredChild(p2DotsContainer, ".hud-touch-label");
+    const contenedorPuntosP1 = obtenerElementoHUD("hud-touch-p1", HTMLDivElement);
+    const contenedorPuntosP2 = obtenerElementoHUD("hud-touch-p2", HTMLDivElement);
+    this.puntosP1 = Array.from(contenedorPuntosP1.querySelectorAll(".hud-touch-dot"));
+    this.puntosP2 = Array.from(contenedorPuntosP2.querySelectorAll(".hud-touch-dot"));
+    this.etiquetaToqueP1 = obtenerHijoRequerido(contenedorPuntosP1, ".hud-touch-label");
+    this.etiquetaToqueP2 = obtenerHijoRequerido(contenedorPuntosP2, ".hud-touch-label");
 
-    const restartBtn = getHudElement("hud-restart-btn", HTMLButtonElement);
-    restartBtn.addEventListener("click", () => {
+    const botonReinicio = obtenerElementoHUD("hud-restart-btn", HTMLButtonElement);
+    botonReinicio.addEventListener("click", () => {
       location.reload();
     });
   }
 
-  update(state: HUDState): void {
-    this.p1ScoreEl.textContent = String(state.p1Score);
-    this.p2ScoreEl.textContent = String(state.p2Score);
+  update(estado: EstadoHUD): void {
+    this.elemPuntuacionP1.textContent = String(estado.puntuacionP1);
+    this.elemPuntuacionP2.textContent = String(estado.puntuacionP2);
 
-    this.updateStaminaBar(this.p1StaminaBar, state.p1Stamina);
-    this.updateStaminaBar(this.p2StaminaBar, state.p2Stamina);
-    updateTouchDots(this.p1Dots, state.p1TouchCount, this.p1TouchLabel, state.p1TouchPhase);
-    updateTouchDots(this.p2Dots, state.p2TouchCount, this.p2TouchLabel, state.p2TouchPhase);
+    this.updateStaminaBar(this.barraStaminaP1, estado.staminaP1);
+    this.updateStaminaBar(this.barraStaminaP2, estado.staminaP2);
+    updateTouchDots(this.puntosP1, estado.toquesP1, this.etiquetaToqueP1, estado.faseToqueP1);
+    updateTouchDots(this.puntosP2, estado.toquesP2, this.etiquetaToqueP2, estado.faseToqueP2);
 
-    this.goalOverlay.classList.toggle("show", !!state.goalMessage);
-    this.goalSub.textContent = state.goalMessage;
+    this.superposicionGol.classList.toggle("show", !!estado.mensajeGol);
+    this.subGol.textContent = estado.mensajeGol;
+    this.etiquetaCamara.textContent = estado.modoCamara;
 
-    this.winnerOverlay.classList.toggle("show", !!state.winner);
-    if (state.winner) {
-      const isP1 = state.winner === "P1";
-      this.winnerTitle.textContent = `${isP1 ? "P1" : "P2"} Wins!`;
-      this.winnerTitle.style.color = isP1 ? "#4a9eff" : "#ff6b6b";
+    this.superposicionGanador.classList.toggle("show", !!estado.ganador);
+    if (estado.ganador) {
+      const esP1 = estado.ganador === "P1";
+      this.tituloGanador.textContent = `${esP1 ? "P1" : "P2"} Wins!`;
+      this.tituloGanador.style.color = esP1 ? "#4a9eff" : "#ff6b6b";
     }
   }
 
-  private updateStaminaBar(bar: HTMLDivElement, staminaPercent: number): void {
-    const stamina = Math.max(0, Math.min(100, staminaPercent * 100));
-    bar.style.width = `${stamina}%`;
-    bar.classList.toggle("low", stamina < 25);
+  private updateStaminaBar(barra: HTMLDivElement, porcentajeStamina: number): void {
+    const stamina = Math.max(0, Math.min(100, porcentajeStamina * 100));
+    barra.style.width = `${stamina}%`;
+    barra.classList.toggle("low", stamina < 25);
   }
 }
 
-function getHudElement<T extends HTMLElement>(
+function obtenerElementoHUD<T extends HTMLElement>(
   id: string,
-  elementType: { new (): T },
+  tipoElemento: { new (): T },
 ): T {
-  const element = document.getElementById(id);
-  if (!(element instanceof elementType)) {
+  const elemento = document.getElementById(id);
+  if (!(elemento instanceof tipoElemento)) {
     throw new Error(`HUD element #${id} is missing or has the wrong type.`);
   }
-  return element;
+  return elemento;
 }
 
-function getRequiredChild<T extends HTMLElement>(root: HTMLElement, selector: string): T {
-  const element = root.querySelector(selector);
-  if (!(element instanceof HTMLElement)) {
+function obtenerHijoRequerido<T extends HTMLElement>(raiz: HTMLElement, selector: string): T {
+  const elemento = raiz.querySelector(selector);
+  if (!(elemento instanceof HTMLElement)) {
     throw new Error(`HUD child ${selector} is missing.`);
   }
-  return element as T;
+  return elemento as T;
 }

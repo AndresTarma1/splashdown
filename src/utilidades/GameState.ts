@@ -1,4 +1,4 @@
-export interface ArenaBounds {
+export interface LimitesEscenario {
     minX: number;
     maxX: number;
     minY: number;
@@ -7,20 +7,20 @@ export interface ArenaBounds {
     maxZ: number;
 }
 
-export interface ScoreState {
+export interface EstadoPuntuacion {
     p1: number;
     p2: number;
-    lastTouchBy: 'P1' | 'P2' | null;
-    winner: 'P1' | 'P2' | null;
+    ultimoToqueDe: 'P1' | 'P2' | null;
+    ganador: 'P1' | 'P2' | null;
 }
 
-export const currentBounds: ArenaBounds = { minX: -10, maxX: 10, minY: -3, maxY: 10, minZ: -6, maxZ: 6 };
-export const END_ZONE_THRESHOLD = 4.8;
-export const WIN_SCORE = 5;
+export const limitesActuales: LimitesEscenario = { minX: -10, maxX: 10, minY: -3, maxY: 10, minZ: -6, maxZ: 6 };
+export const UMBRAL_ZONA_ANOTACION = 4.8;
+export const PUNTUACION_VICTORIA = 5;
 
-export const scoreState: ScoreState = {
+export const estadoPuntuacion: EstadoPuntuacion = {
   p1: 0,
   p2: 0,
-  lastTouchBy: null,
-  winner: null,
+  ultimoToqueDe: null,
+  ganador: null,
 };

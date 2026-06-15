@@ -1,30 +1,30 @@
 import * as THREE from "three";
 
-export function setupPoolLighting(scene: THREE.Scene): void {
+export function configurarIluminacionPiscina(escena: THREE.Scene): void {
   const hemi = new THREE.HemisphereLight(0xc9f0ff, 0x23476f, 1.6);
-  scene.add(hemi);
+  escena.add(hemi);
 
-  const sun = new THREE.DirectionalLight(0xffffff, 4.4);
-  sun.position.set(14, 20, 12);
-  sun.castShadow = true;
-  sun.shadow.mapSize.width = 2048;
-  sun.shadow.mapSize.height = 2048;
-  sun.shadow.camera.left = -20;
-  sun.shadow.camera.right = 20;
-  sun.shadow.camera.top = 20;
-  sun.shadow.camera.bottom = -20;
-  sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 50;
-  scene.add(sun);
+  const sol = new THREE.DirectionalLight(0xffffff, 4.4);
+  sol.position.set(14, 20, 12);
+  sol.castShadow = true;
+  sol.shadow.mapSize.width = 2048;
+  sol.shadow.mapSize.height = 2048;
+  sol.shadow.camera.left = -20;
+  sol.shadow.camera.right = 20;
+  sol.shadow.camera.top = 20;
+  sol.shadow.camera.bottom = -20;
+  sol.shadow.camera.near = 1;
+  sol.shadow.camera.far = 50;
+  escena.add(sol);
 
-  const fill = new THREE.DirectionalLight(0x5bb6ff, 1.5);
-  fill.position.set(-12, 10, -10);
-  scene.add(fill);
+  const relleno = new THREE.DirectionalLight(0x5bb6ff, 1.5);
+  relleno.position.set(-12, 10, -10);
+  escena.add(relleno);
 
-  const ambient = new THREE.AmbientLight(0xcfeaff, 0.55);
-  scene.add(ambient);
+  const ambiente = new THREE.AmbientLight(0xcfeaff, 0.55);
+  escena.add(ambiente);
 
-  const bounce = new THREE.PointLight(0x66ccff, 1.1, 36, 2);
-  bounce.position.set(0, 4, 4);
-  scene.add(bounce);
+  const rebote = new THREE.PointLight(0x66ccff, 1.1, 36, 2);
+  rebote.position.set(0, 4, 4);
+  escena.add(rebote);
 }

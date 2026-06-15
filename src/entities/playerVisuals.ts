@@ -1,45 +1,59 @@
 import * as THREE from "three";
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import type { IdPersonaje } from "./CharacterTypes";
 
-export interface PlayerVisualOptions {
-  bodyColor: number;
-  accentColor: number;
+const cargadorGLB = new GLTFLoader();
+
+const RUTAS_PERSONAJES: Record<IdPersonaje, string> = {
+  andres: "/assets/persons/Andres.glb",
+  yasser: "/assets/persons/Yasser.glb",
+  esteban: "/assets/persons/Esteban.glb",
+};
+
+export interface VisualesJugador {
+  raiz: THREE.Group;
+  cuerpo: THREE.Mesh;
+  mezclador: THREE.AnimationMixer;
+  animaciones: Map<string, THREE.AnimationClip>;
 }
 
-export interface PlayerVisuals {
-  root: THREE.Group;
-  body: THREE.Mesh;
-}
+export function cargarVisualesJugador(personaje: IdPersonaje): Promise<VisualesJugador> {
+  return new Promise((resolve, reject) => {
+    const ruta = RUTAS_PERSONAJES[personaje];
+    if (!ruta) {
+      reject(new Error(`Unknown character: ${personaje}`));
+      return;
+    }
 
-export function createPlayerVisuals(options: PlayerVisualOptions): PlayerVisuals {
-  const root = new THREE.Group();
-  const bodyGeometry = new THREE.CapsuleGeometry(0.32, 0.9, 4, 8);
-  const bodyMaterial = new THREE.MeshStandardMaterial({
-    color: options.bodyColor,
-    roughness: 0.45,
-    metalness: 0.0,
+    cargadorGLB.load(
+      ruta,
+      (glb) => {
+        const raiz = glb.scene;
+
+        const mezclador = new THREE.AnimationMixer(raiz);
+        const animaciones = new Map<string, THREE.AnimationClip>();
+        for (const clip of glb.animations) {
+          animaciones.set(clip.name, clip);
+        }
+
+        let cuerpo: THREE.Mesh | null = null;
+        raiz.traverse((child) => {
+          if (child instanceof THREE.Mesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+            if (!cuerpo) cuerpo = child;
+          }
+        });
+
+        if (!cuerpo) {
+          reject(new Error(`No mesh found in ${ruta}`));
+          return;
+        }
+
+        resolve({ raiz, cuerpo, mezclador, animaciones });
+      },
+      undefined,
+      (error) => reject(error),
+    );
   });
-  const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
-  body.castShadow = true;
-  body.receiveShadow = true;
-  root.add(body);
-
-  const head = new THREE.Mesh(
-    new THREE.SphereGeometry(0.22, 16, 16),
-    new THREE.MeshStandardMaterial({ color: options.accentColor, roughness: 0.55 }),
-  );
-  head.position.set(0, 0.8, 0);
-  head.castShadow = true;
-  head.receiveShadow = true;
-  root.add(head);
-
-  const arm = new THREE.Mesh(
-    new THREE.BoxGeometry(0.8, 0.12, 0.12),
-    new THREE.MeshStandardMaterial({ color: options.bodyColor, roughness: 0.5 }),
-  );
-  arm.position.set(0, 0.1, 0);
-  arm.castShadow = true;
-  arm.receiveShadow = true;
-  root.add(arm);
-
-  return { root, body };
 }

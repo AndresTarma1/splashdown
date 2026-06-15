@@ -1,74 +1,74 @@
 import * as THREE from "three";
-import { Ball } from "../entities/Ball";
-import { CharacterStats } from "../entities/CharacterTypes";
+import { Balon } from "../entities/Ball";
+import { EstadisticasPersonaje } from "../entities/CharacterTypes";
 
-export type TouchPhase = "idle" | "reception" | "setup" | "spike";
+export type FaseToque = "idle" | "reception" | "setup" | "spike";
 
-export interface HitIntent {
-  axisX: number;
-  axisZ: number;
-  camera?: THREE.PerspectiveCamera;
+export interface IntencionGolpe {
+  ejeX: number;
+  ejeZ: number;
+  camara?: THREE.PerspectiveCamera;
 }
 
-export interface PassContext {
-  ball: Ball;
-  playerPosition: THREE.Vector3;
-  attackSign: number;
-  touchCount: number;
-  stats: CharacterStats;
-  intent?: HitIntent;
+export interface ContextoPase {
+  balon: Balon;
+  posicionJugador: THREE.Vector3;
+  signoAtaque: number;
+  contadorToques: number;
+  estadisticas: EstadisticasPersonaje;
+  intencion?: IntencionGolpe;
 }
 
-export function getTouchPhase(touchCount: number): TouchPhase {
-  if (touchCount === 0) return "idle";
-  if (touchCount === 1) return "reception";
-  if (touchCount === 2) return "setup";
+export function getTouchPhase(contadorToques: number): FaseToque {
+  if (contadorToques === 0) return "idle";
+  if (contadorToques === 1) return "reception";
+  if (contadorToques === 2) return "setup";
   return "spike";
 }
 
-export function resolveBallHit(context: PassContext): boolean {
-  const distance = context.playerPosition.distanceTo(context.ball.position);
-  if (distance > context.stats.hitRange) {
+export function resolveHitBall(context: ContextoPase): boolean {
+  const distancia = context.posicionJugador.distanceTo(context.balon.posicion);
+  if (distancia > context.estadisticas.rangoGolpeo) {
     return false;
   }
 
-  context.ball.velocity.copy(calculateHitVelocity(context));
+  context.balon.velocidad.copy(calcHitVelocity(context));
   return true;
 }
 
-function calculateHitVelocity(context: PassContext): THREE.Vector3 {
-  const moveDirection = getWorldMoveDirection(context.intent);
-  const sideAim = clamp(moveDirection.x, -1, 1);
-  const forwardAim = clamp(moveDirection.z, -1, 1);
+function calcHitVelocity(context: ContextoPase): THREE.Vector3 {
+  const direccionMovimiento = getWorldDirection(context.intencion);
+  const apuntadoLateral = clamp(direccionMovimiento.x, -1, 1);
+  const apuntadoFrente = clamp(direccionMovimiento.z, -1, 1);
 
-  if (context.touchCount >= 2) {
-    const dir = new THREE.Vector3(sideAim * 0.36, 0.34, context.attackSign);
-    return dir.normalize().multiplyScalar(context.stats.spikeForce);
+  if (context.contadorToques >= 2) {
+    const dir = new THREE.Vector3(apuntadoLateral * 0.36, 0.34, context.signoAtaque);
+    return dir.normalize().multiplyScalar(context.estadisticas.fuerzaRemate);
   }
 
-  if (context.touchCount === 1) {
-    const directedZ = Math.abs(forwardAim) > 0.2
-      ? forwardAim * 0.45
-      : -context.attackSign * 0.18;
-    const dir = new THREE.Vector3(sideAim * 0.55, 1.08, directedZ);
-    return dir.normalize().multiplyScalar(context.stats.setupForce);
+  if (context.contadorToques === 1) {
+    const zDirigido = Math.abs(apuntadoFrente) > 0.2
+      ? apuntadoFrente * 0.45
+      : -context.signoAtaque * 0.18;
+    const dir = new THREE.Vector3(apuntadoLateral * 0.55, 1.08, zDirigido);
+    return dir.normalize().multiplyScalar(context.estadisticas.fuerzaColocacion);
   }
 
-  const dir = new THREE.Vector3(sideAim * 0.24, 1.24, -context.attackSign * 0.24);
-  return dir.normalize().multiplyScalar(context.stats.receptionForce);
+  const dir = new THREE.Vector3(apuntadoLateral * 0.24, 1.24, -context.signoAtaque * 0.24);
+  return dir.normalize().multiplyScalar(context.estadisticas.fuerzaRecepcion);
 }
 
-function getWorldMoveDirection(intent?: HitIntent): THREE.Vector3 {
-  if (!intent || (intent.axisX === 0 && intent.axisZ === 0)) {
+function getWorldDirection(intencion?: IntencionGolpe): THREE.Vector3 {
+  if (!intencion || (intencion.ejeX === 0 && intencion.ejeZ === 0)) {
     return new THREE.Vector3();
   }
 
-  if (!intent.camera) {
-    return new THREE.Vector3(intent.axisX, 0, intent.axisZ).normalize();
+  if (!intencion.camara) {
+    return new THREE.Vector3(intencion.ejeX, 0, intencion.ejeZ).normalize();
   }
 
   const forward = new THREE.Vector3();
-  intent.camera.getWorldDirection(forward);
+  intencion.camara.getWorldDirection(forward);
   forward.y = 0;
   if (forward.lengthSq() > 0) forward.normalize();
 
@@ -77,11 +77,37 @@ function getWorldMoveDirection(intent?: HitIntent): THREE.Vector3 {
     .normalize();
 
   return new THREE.Vector3()
-    .addScaledVector(forward, -intent.axisZ)
-    .addScaledVector(right, intent.axisX)
+    .addScaledVector(forward, -intencion.ejeZ)
+    .addScaledVector(right, intencion.ejeX)
     .normalize();
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
+function clamp(valor: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, valor));
+}
+
+export function applyBallMagnet(
+  balon: Balon,
+  posicionesJugador: THREE.Vector3[],
+  dt: number,
+): void {
+  const rangoMax = 3.5;
+  const traccionMax = 0.8;
+
+  let jugadorMasCercano: THREE.Vector3 | null = null;
+  let distMasCercana = rangoMax;
+
+  for (const pos of posicionesJugador) {
+    const dist = pos.distanceTo(balon.posicion);
+    if (dist < distMasCercana && dist < rangoMax && dist > 0.3) {
+      distMasCercana = dist;
+      jugadorMasCercano = pos;
+    }
+  }
+
+  if (!jugadorMasCercano) return;
+
+  const fuerza = traccionMax * (1 - distMasCercana / rangoMax) * dt;
+  const dir = new THREE.Vector3().copy(jugadorMasCercano).sub(balon.posicion).normalize();
+  balon.velocidad.addScaledVector(dir, fuerza);
 }

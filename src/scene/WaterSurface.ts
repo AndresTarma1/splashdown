@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { POOL_WIDTH } from '../types';
+import { ANCHO_PISCINA } from '../types';
 
 export class WaterSurface {
   mesh: THREE.Mesh;
   time: number = 0;
 
   constructor() {
-    const geo = new THREE.PlaneGeometry(POOL_WIDTH, 0.5, 64, 4);
+    const geo = new THREE.PlaneGeometry(ANCHO_PISCINA, 0.5, 64, 4);
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },

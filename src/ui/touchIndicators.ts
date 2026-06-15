@@ -1,5 +1,5 @@
-const TOUCH_CLASS_BY_COUNT = ["", "active-1", "active-2", "active-3"];
-const PHASE_LABELS: Record<string, string> = {
+const CLASE_TOQUE_POR_CONTEO = ["", "active-1", "active-2", "active-3"];
+const ETIQUETAS_FASE: Record<string, string> = {
   idle: "IDLE",
   reception: "RECEP",
   setup: "SET",
@@ -7,17 +7,17 @@ const PHASE_LABELS: Record<string, string> = {
 };
 
 export function updateTouchDots(
-  dots: HTMLDivElement[],
-  count: number,
-  label: HTMLSpanElement,
-  phase: string,
+  puntos: HTMLDivElement[],
+  conteo: number,
+  etiqueta: HTMLSpanElement,
+  fase: string,
 ): void {
-  dots.forEach((dot, index) => {
-    dot.className = "hud-touch-dot";
-    if (index < count) {
-      dot.classList.add(TOUCH_CLASS_BY_COUNT[count] || "");
+  puntos.forEach((punto, indice) => {
+    punto.className = "hud-touch-dot";
+    if (indice < conteo) {
+      punto.classList.add(CLASE_TOQUE_POR_CONTEO[conteo] || "");
     }
   });
 
-  label.textContent = PHASE_LABELS[phase] || phase.toUpperCase();
+  etiqueta.textContent = ETIQUETAS_FASE[fase] || fase.toUpperCase();
 }

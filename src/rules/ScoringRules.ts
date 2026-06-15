@@ -1,60 +1,60 @@
-import { SimplePlayer } from "../entities/SimplePlayer";
-import { Ball } from "../entities/Ball";
-import { currentBounds, END_ZONE_THRESHOLD } from "../utilidades/GameState";
+import { JugadorSimple } from "../entities/SimplePlayer";
+import { Balon } from "../entities/Ball";
+import { limitesActuales, UMBRAL_ZONA_ANOTACION } from "../utilidades/GameState";
 
-export type Scorer = "P1" | "P2";
+export type Anotador = "P1" | "P2";
 
-export interface GoalResult {
-  scorer: Scorer;
-  points: number;
+export interface ResultadoGol {
+  anotador: Anotador;
+  puntos: number;
 }
 
 export function evaluateGoal(
-  ball: Ball,
-  playerOne: SimplePlayer,
-  playerTwo: SimplePlayer,
-): GoalResult | null {
-  const floorTouchGoal = evaluatePoolFloorTouch(ball);
-  if (floorTouchGoal) {
-    return floorTouchGoal;
+  balon: Balon,
+  jugadorUno: JugadorSimple,
+  jugadorDos: JugadorSimple,
+): ResultadoGol | null {
+  const golToqueSuelo = evaluatePoolFloorTouch(balon);
+  if (golToqueSuelo) {
+    return golToqueSuelo;
   }
 
-  if (isTouchdownFor(ball, playerTwo, END_ZONE_THRESHOLD)) {
-    return { scorer: "P2", points: 3 };
+  if (isTouchdownFor(balon, jugadorDos, UMBRAL_ZONA_ANOTACION)) {
+    return { anotador: "P2", puntos: 3 };
   }
 
-  if (isTouchdownFor(ball, playerOne, -END_ZONE_THRESHOLD)) {
-    return { scorer: "P1", points: 3 };
+  if (isTouchdownFor(balon, jugadorUno, -UMBRAL_ZONA_ANOTACION)) {
+    return { anotador: "P1", puntos: 3 };
   }
 
   return null;
 }
 
-function evaluatePoolFloorTouch(ball: Ball): GoalResult | null {
-  if (ball.position.y - ball.radius > currentBounds.minY + 0.15) {
+function evaluatePoolFloorTouch(balon: Balon): ResultadoGol | null {
+  if (balon.posicion.y - balon.radio > limitesActuales.minY + 0.15) {
     return null;
   }
 
   return {
-    scorer: ball.position.z > 0 ? "P2" : "P1",
-    points: 1,
+    anotador: balon.posicion.z > 0 ? "P2" : "P1",
+    puntos: 1,
   };
 }
 
-function isTouchdownFor(ball: Ball, player: SimplePlayer, zoneZ: number): boolean {
-  const isPositiveZone = zoneZ > 0;
-  const ballInZone = isPositiveZone
-    ? ball.position.z > zoneZ
-    : ball.position.z < zoneZ;
-  const playerInZone = isPositiveZone
-    ? player.root.position.z > zoneZ
-    : player.root.position.z < zoneZ;
-  const playerInAir = player.root.position.y > 0;
+function isTouchdownFor(balon: Balon, jugador: JugadorSimple, zonaZ: number): boolean {
+  const esZonaPositiva = zonaZ > 0;
+  const balonEnZona = esZonaPositiva
+    ? balon.posicion.z > zonaZ
+    : balon.posicion.z < zonaZ;
+  const jugadorEnZona = esZonaPositiva
+    ? jugador.raiz.position.z > zonaZ
+    : jugador.raiz.position.z < zonaZ;
+  const jugadorEnAire = jugador.raiz.position.y > 0;
 
   return (
-    ballInZone &&
-    playerInZone &&
-    playerInAir &&
-    ball.position.distanceTo(player.root.position) < 2.0
+    balonEnZona &&
+    jugadorEnZona &&
+    jugadorEnAire &&
+    balon.posicion.distanceTo(jugador.raiz.position) < 2.0
   );
 }

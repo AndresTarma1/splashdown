@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { currentBounds } from "../utilidades/GameState";
+import { limitesActuales } from "../utilidades/GameState";
 
-const FALLBACK_BOUNDS = {
+const LIMITES_FALLBACK = {
   minX: -4.5,
   maxX: 4.5,
   minY: -2.5,
@@ -10,35 +10,35 @@ const FALLBACK_BOUNDS = {
   maxZ: 6,
 };
 
-export function updateBoundsFromPoolWater(poolModel: THREE.Group): void {
-  let waterMesh: THREE.Mesh | null = null;
+export function updateBoundsFromWater(modeloPiscina: THREE.Group): void {
+  let mallaAgua: THREE.Mesh | null = null;
 
-  poolModel.traverse((child) => {
+  modeloPiscina.traverse((child) => {
     if (child instanceof THREE.Mesh && child.name.toLowerCase().includes("water")) {
-      waterMesh = child;
+      mallaAgua = child;
     }
   });
 
-  if (waterMesh === null) {
-    Object.assign(currentBounds, FALLBACK_BOUNDS);
+  if (mallaAgua === null) {
+    Object.assign(limitesActuales, LIMITES_FALLBACK);
     return;
   }
 
-  const waterBox = new THREE.Box3().setFromObject(waterMesh);
-  const playerRadius = 0.32;
+  const cajaAgua = new THREE.Box3().setFromObject(mallaAgua);
+  const radioJugador = 0.32;
 
-  currentBounds.minX = waterBox.min.x + playerRadius;
-  currentBounds.maxX = waterBox.max.x - playerRadius;
-  currentBounds.minY = waterBox.min.y;
-  currentBounds.maxY = 12;
-  currentBounds.minZ = waterBox.min.z + playerRadius;
-  currentBounds.maxZ = waterBox.max.z - playerRadius;
+  limitesActuales.minX = cajaAgua.min.x + radioJugador;
+  limitesActuales.maxX = cajaAgua.max.x - radioJugador;
+  limitesActuales.minY = cajaAgua.min.y;
+  limitesActuales.maxY = 12;
+  limitesActuales.minZ = cajaAgua.min.z + radioJugador;
+  limitesActuales.maxZ = cajaAgua.max.z - radioJugador;
 
   console.log("Limites del foso calculados:", {
-    minX: currentBounds.minX,
-    maxX: currentBounds.maxX,
-    minY: currentBounds.minY,
-    minZ: currentBounds.minZ,
-    maxZ: currentBounds.maxZ,
+    minX: limitesActuales.minX,
+    maxX: limitesActuales.maxX,
+    minY: limitesActuales.minY,
+    minZ: limitesActuales.minZ,
+    maxZ: limitesActuales.maxZ,
   });
 }

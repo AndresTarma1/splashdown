@@ -1,84 +1,84 @@
-import { PoolScene } from "./scene/PoolScene";
-import { InputManager } from "./InputManager";
+import { EscenaPiscina } from "./scene/PoolScene";
+import { GestorEntradas } from "./InputManager";
 import { HUD } from "./ui/HUD";
 import { createPauseOverlay } from "./ui/PauseOverlay";
-import { scoreState } from "./utilidades/GameState";
+import { estadoPuntuacion } from "./utilidades/GameState";
 
-export class Game {
-  private scene: PoolScene;
-  private input: InputManager;
+export class Juego {
+  private escena: EscenaPiscina;
+  private entrada: GestorEntradas;
   private hud: HUD;
-  private lastTime = 0;
-  private running = false;
-  private paused = false;
-  private pauseOverlay: HTMLDivElement;
+  private ultimoTiempo = 0;
+  private ejecutando = false;
+  private pausado = false;
+  private superposicionPausa: HTMLDivElement;
 
   constructor(container: HTMLElement) {
-    this.input = new InputManager();
-    this.scene = new PoolScene(container);
+    this.entrada = new GestorEntradas();
+    this.escena = new EscenaPiscina(container);
     this.hud = new HUD();
-    this.pauseOverlay = createPauseOverlay();
+    this.superposicionPausa = createPauseOverlay();
 
-    container.appendChild(this.pauseOverlay);
-    this.running = true;
-    this.lastTime = performance.now();
+    container.appendChild(this.superposicionPausa);
+    this.ejecutando = true;
+    this.ultimoTiempo = performance.now();
   }
 
   start(): void {
     this.loop(performance.now());
   }
 
-  private loop = (time: number): void => {
-    if (!this.running) return;
+  private loop = (tiempo: number): void => {
+    if (!this.ejecutando) return;
 
-    const dt = Math.min((time - this.lastTime) / 1000, 0.05);
-    this.lastTime = time;
+    const dt = Math.min((tiempo - this.ultimoTiempo) / 1000, 0.05);
+    this.ultimoTiempo = tiempo;
     this.update(dt);
     this.render();
     requestAnimationFrame(this.loop);
   };
 
   private update(dt: number): void {
-    this.input.update();
+    this.entrada.update();
     this.updatePauseState();
 
-    if (this.paused) {
+    if (this.pausado || estadoPuntuacion.ganador) {
+      this.updateHud();
       return;
     }
 
-    this.scene.update(dt, this.input);
+    this.escena.update(dt, this.entrada);
     this.updateHud();
   }
 
   private updatePauseState(): void {
-    if (!this.input.consumePausePressed()) {
+    if (!this.entrada.consumePausePressed()) {
       return;
     }
 
-    this.paused = !this.paused;
-    this.pauseOverlay.style.display = this.paused ? "flex" : "none";
+    this.pausado = !this.pausado;
+    this.superposicionPausa.style.display = this.pausado ? "flex" : "none";
   }
 
   private updateHud(): void {
-    if (!this.scene.playerOne || !this.scene.playerTwo) {
-      return;
-    }
+    if (!this.escena.jugadorUno || !this.escena.jugadorDos) return;
 
     this.hud.update({
-      p1Score: scoreState.p1,
-      p2Score: scoreState.p2,
-      p1Stamina: this.scene.playerOne.staminaPercent,
-      p2Stamina: this.scene.playerTwo.staminaPercent,
-      p1TouchCount: this.scene.playerOne.touchCount,
-      p2TouchCount: this.scene.playerTwo.touchCount,
-      p1TouchPhase: this.scene.playerOne.touchPhase,
-      p2TouchPhase: this.scene.playerTwo.touchPhase,
-      goalMessage: this.scene.goalMessage,
-      winner: scoreState.winner,
+      puntuacionP1: estadoPuntuacion.p1,
+      puntuacionP2: estadoPuntuacion.p2,
+      staminaP1: this.escena.jugadorUno.porcentajeStamina,
+      staminaP2: this.escena.jugadorDos.porcentajeStamina,
+      toquesP1: this.escena.jugadorUno.contadorToques,
+      toquesP2: this.escena.jugadorDos.contadorToques,
+      faseToqueP1: this.escena.jugadorUno.faseToque,
+      faseToqueP2: this.escena.jugadorDos.faseToque,
+      mensajeGol: this.escena.mensajeGol,
+      ganador: estadoPuntuacion.ganador,
+      modoCamara: this.escena.controladorCamara.etiquetaModo,
     });
   }
 
   private render(): void {
-    this.scene.renderer.render(this.scene.scene, this.scene.camera);
+    this.escena.renderizador.render(this.escena.escena, this.escena.camara);
   }
 }
