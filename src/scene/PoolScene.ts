@@ -3,6 +3,8 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { InputManager } from "../InputManager";
 import { SimplePlayer } from "../entities/SimplePlayer";
+import { currentBounds } from "../utilidades/GameState";
+import { Ball } from "../entities/Ball";
 
 export class PoolScene {
   scene: THREE.Scene;
@@ -14,6 +16,13 @@ export class PoolScene {
   character: THREE.Group | null = null;
   playerOne: SimplePlayer | null = null;
   playerTwo: SimplePlayer | null = null;
+  ball: Ball | null = null;
+  private cameraSide: number = 1;
+  private cameraLerpSpeed: number = 2;
+  private netBox: THREE.Box3 = new THREE.Box3(
+    new THREE.Vector3(-6.5, -0.9, -0.2),
+    new THREE.Vector3(6.5, 1.5, 0.2),
+  );
 
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
@@ -24,10 +33,13 @@ export class PoolScene {
       45,
       container.clientWidth / container.clientHeight,
       0.1,
-      100,
+      1000,
     );
-    this.camera.position.set(0, 5.2, 18);
-    this.camera.lookAt(0, 1.1, 0);
+
+    this.camera.position.set(28, 8, 0);
+
+    const puntoCentral = new THREE.Vector3(0, 1, 0);
+    this.camera.lookAt(puntoCentral);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setSize(container.clientWidth, container.clientHeight);
@@ -46,23 +58,27 @@ export class PoolScene {
 
     this.setupLighting();
     this.loadPoolModel();
-    // this.loadCharacter();
     this.cargarMalla();
     this.playerOne = new SimplePlayer({
       startX: -3.2,
+      startZ: 5,
       bodyColor: 0x1d6fb5,
       accentColor: 0xeaf6ff,
       controllable: true,
+      maxStamina: 100,
     });
     this.playerTwo = new SimplePlayer({
       startX: 3.2,
+      startZ: -5,
       bodyColor: 0xd85f57,
       accentColor: 0xffefe8,
       controllable: false,
+      maxStamina: 100,
     });
     this.scene.add(this.playerOne.root);
     this.scene.add(this.playerTwo.root);
 
+    this.ball = new Ball(this.scene);
     window.addEventListener("resize", () => this.onResize(container));
   }
 
@@ -105,20 +121,53 @@ export class PoolScene {
       "/assets/swimming_pool.glb",
       (gltf) => {
         this.poolModel = gltf.scene;
-        this.poolModel.scale.set(3.5, 3.5, 3.5);
+        const escalaPiscina = 3.5;
+        this.poolModel.scale.set(escalaPiscina, escalaPiscina, escalaPiscina);
         this.poolModel.position.set(0, 0, 0);
 
-        // const cajacontenedor = new THREE.Box3().setFromObject(this.poolModel);
-
-        // const centroReal = new THREE.Vector3();
-        // cajacontenedor.getCenter(centroReal);
-
-        // this.poolModel.position.x -= centroReal.x;
-        // this.poolModel.position.z -= centroReal.z;
-
-        this.tintPoolModel(this.poolModel);
-
         this.scene.add(this.poolModel);
+        this.poolModel.updateMatrixWorld(true);
+
+        let mallaAgua: THREE.Mesh | null = null;
+
+        this.poolModel.traverse((child) => {
+          if (child instanceof THREE.Mesh && child.name.toLowerCase().includes("water")) {
+            mallaAgua = child as THREE.Mesh;
+          }
+        });
+
+        if (mallaAgua !== null) {
+          const cajaMundialAgua = new THREE.Box3();
+          cajaMundialAgua.setFromObject(mallaAgua);
+
+          const min = cajaMundialAgua.min;
+          const max = cajaMundialAgua.max;
+
+          const radioJugador = 0.32;
+
+          currentBounds.minX = min.x + radioJugador;
+          currentBounds.maxX = max.x - radioJugador;
+          currentBounds.minY = min.y;
+          currentBounds.maxY = 12;
+          currentBounds.minZ = min.z + radioJugador;
+          currentBounds.maxZ = max.z - radioJugador;
+
+          console.log("Límites del foso calculados:", {
+            minX: currentBounds.minX,
+            maxX: currentBounds.maxX,
+            minY: currentBounds.minY,
+            minZ: currentBounds.minZ,
+            maxZ: currentBounds.maxZ
+          });
+        } else {
+          currentBounds.minX = -4.5;
+          currentBounds.maxX = 4.5;
+          currentBounds.minY = -2.5;
+          currentBounds.maxY = 12;
+          currentBounds.minZ = -6;
+          currentBounds.maxZ = 6;
+        }
+        this.tintPoolModel(this.poolModel);
       },
       (xhr) => {
         console.log(`Pool: ${Math.round((xhr.loaded / xhr.total) * 100)}%`);
@@ -141,11 +190,13 @@ export class PoolScene {
         this.scene.add(model);
       },
       (xhr) => {
-        console.log(`Volleyball Net: ${Math.round((xhr.loaded / xhr.total) * 100)}%`);
+        console.log(
+          `Volleyball Net: ${Math.round((xhr.loaded / xhr.total) * 100)}%`,
+        );
       },
       (error) => {
         console.error("Error al cargar la malla:", error);
-      }
+      },
     );
   }
 
@@ -242,19 +293,63 @@ export class PoolScene {
     this.scene.add(bounce);
   }
 
+  private checkNetCollision(ballPos: THREE.Vector3, ballVel: THREE.Vector3, radius: number): boolean {
+    if (ballPos.y > this.netBox.max.y + radius) return false;
+    const bb = new THREE.Box3(
+      new THREE.Vector3(this.netBox.min.x - radius, this.netBox.min.y - radius, this.netBox.min.z - radius),
+      new THREE.Vector3(this.netBox.max.x + radius, this.netBox.max.y + radius, this.netBox.max.z + radius),
+    );
+    if (bb.containsPoint(ballPos)) {
+      ballVel.x *= -0.5;
+      ballVel.z *= -0.5;
+      return true;
+    }
+    return false;
+  }
+
   update(dt: number, input: InputManager): void {
     this.controls.update();
-    if (this.playerOne) {
-      this.playerOne.update(dt, input);
+
+    if (this.playerOne) this.playerOne.update(dt, input, this.camera);
+    if (this.playerTwo) this.playerTwo.update(dt, input, this.camera);
+
+    if (this.ball && this.playerOne && this.playerTwo) {
+      const prevZ = this.ball.position.z;
+      this.ball.update(dt);
+
+      this.checkNetCollision(this.ball.position, this.ball.velocity, this.ball.radius);
+
+      const crossedNet = (prevZ < 0 && this.ball.position.z >= 0) || (prevZ > 0 && this.ball.position.z <= 0);
+      if (crossedNet) {
+        this.playerOne.resetTouches();
+        this.playerTwo.resetTouches();
+      }
+
+      if (input.consumeHitP1Pressed() && this.playerOne.touchCount < 3) {
+        if (this.playerOne.tryHitBall(this.ball)) {
+          this.playerTwo.resetTouches();
+        }
+      }
+      if (input.consumeHitP2Pressed() && this.playerTwo.touchCount < 3) {
+        if (this.playerTwo.tryHitBall(this.ball)) {
+          this.playerOne.resetTouches();
+        }
+      }
+
+      const lado = this.ball.position.z < 0 ? -1 : 1;
+      this.cameraSide += (lado - this.cameraSide) * Math.min(1, this.cameraLerpSpeed * dt);
+
+      const camZ = this.cameraSide * 2;
+      this.camera.position.z += (camZ - this.camera.position.z) * Math.min(1, this.cameraLerpSpeed * dt);
+
+      this.controls.target.set(0, 1, 0);
+      this.camera.lookAt(0, 1, 0);
+    } else {
+      this.controls.target.set(0, 1, 0);
+      this.camera.lookAt(0, 1, 0);
     }
-    if (this.playerTwo) {
-      this.playerTwo.update(dt, input);
-    }
-    this.controls.target.set(0, 1.1, 0);
-    this.camera.lookAt(0, 1.1, 0);
-    if (this.mixer) {
-      this.mixer.update(dt);
-    }
+
+    if (this.mixer) this.mixer.update(dt);
   }
 
   private onResize(container: HTMLElement): void {
@@ -265,3 +360,5 @@ export class PoolScene {
     this.renderer.setSize(w, h);
   }
 }
+
+

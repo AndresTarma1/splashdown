@@ -22,10 +22,8 @@ export class Game {
     if (!this.running) return;
     const dt = Math.min((time - this.lastTime) / 1000, 0.05);
     this.lastTime = time;
-
     this.update(dt);
     this.render();
-
     requestAnimationFrame(this.loop);
   };
 
