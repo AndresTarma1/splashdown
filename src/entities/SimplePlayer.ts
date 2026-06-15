@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { limitesActuales } from "../utilidades/GameState";
 import { Balon } from "./Ball";
-import { resolvePaseAlto, resolveAtaque } from "../rules/PassSystem";
+import { resolveRecepcion, resolveColocacion, resolveAtaque } from "../rules/PassSystem";
 import { cargarVisualesJugador } from "./playerVisuals";
 import { obtenerEstadisticasPersonaje } from "./CharacterTypes";
 import type { EstadisticasPersonaje, IdPersonaje } from "./CharacterTypes";
@@ -59,6 +59,7 @@ export class JugadorSimple {
   temporizadorEspecial = 0;
   enfriamientoTacleo = 0;
   temporizadorTacleoActivo = 0;
+  temporizadorSalto = 0;
   direccionDashTacleo = new THREE.Vector3();
 
   private constructor(
@@ -184,6 +185,10 @@ export class JugadorSimple {
       this.enfriamientoTacleo -= dt;
     }
 
+    if (this.temporizadorSalto > 0) {
+      this.temporizadorSalto -= dt;
+    }
+
     const estaBajoAgua = this.raiz.position.y < this.nivelAgua;
 
     if (this.temporizadorTacleoActivo > 0) {
@@ -211,32 +216,39 @@ export class JugadorSimple {
     const factorStamina = this.staminaActual <= 0 ? this.multiplicadorPocaStamina : 1;
     const velocidadActual = (estaBajoAgua ? this.stats.velocidadMovimiento * 0.75 : this.stats.velocidadMovimiento) * factorStamina;
 
+    // Solo permitir movimiento si está en el agua o en el suelo
+    const puedeMoverseHorizontal = estaBajoAgua || this.isOnPoolFloor();
+
     if (this.temporizadorEspecial <= 0) {
-      if (seMueve) {
+      if (seMueve && puedeMoverseHorizontal) {
         this.reproducirAnimacion(estaBajoAgua ? "nadar" : "correr");
+      } else if (!puedeMoverseHorizontal) {
+        // En el aire, mantenemos la animación de salto
       } else {
         this.reproducirAnimacion("idle");
       }
     }
 
-    if (camara) {
-      const adelante = new THREE.Vector3();
-      camara.getWorldDirection(adelante);
-      adelante.y = 0;
-      if (adelante.lengthSq() > 0) adelante.normalize();
+    if (puedeMoverseHorizontal) {
+      if (camara) {
+        const adelante = new THREE.Vector3();
+        camara.getWorldDirection(adelante);
+        adelante.y = 0;
+        if (adelante.lengthSq() > 0) adelante.normalize();
 
-      const derecha = new THREE.Vector3();
-      derecha.crossVectors(adelante, new THREE.Vector3(0, 1, 0)).normalize();
+        const derecha = new THREE.Vector3();
+        derecha.crossVectors(adelante, new THREE.Vector3(0, 1, 0)).normalize();
 
-      const dirMovimiento = new THREE.Vector3()
-        .addScaledVector(adelante, -ejeZ)
-        .addScaledVector(derecha, ejeX);
-      if (dirMovimiento.lengthSq() > 0) dirMovimiento.normalize();
+        const dirMovimiento = new THREE.Vector3()
+          .addScaledVector(adelante, -ejeZ)
+          .addScaledVector(derecha, ejeX);
+        if (dirMovimiento.lengthSq() > 0) dirMovimiento.normalize();
 
-      this.raiz.position.addScaledVector(dirMovimiento, velocidadActual * dt);
-    } else {
-      this.raiz.position.x += ejeX * velocidadActual * dt;
-      this.raiz.position.z += ejeZ * velocidadActual * dt;
+        this.raiz.position.addScaledVector(dirMovimiento, velocidadActual * dt);
+      } else {
+        this.raiz.position.x += ejeX * velocidadActual * dt;
+        this.raiz.position.z += ejeZ * velocidadActual * dt;
+      }
     }
 
     this.clampToBounds();
@@ -254,10 +266,13 @@ export class JugadorSimple {
       this.velocidadVertical *= Math.pow(this.friccionAire, dt * 60);
     }
 
-    if (saltoPresionado) {
+    // El salto solo se activa si se acaba de presionar (InputManager suele manejar consumeJump)
+    // Pero aquí nos aseguramos de que solo ocurra si hay contacto físico y no está en cooldown
+    if (saltoPresionado && this.temporizadorSalto <= 0) {
       if (estaBajoAgua || this.isOnPoolFloor()) {
         this.velocidadVertical = this.stats.fuerzaSalto;
         this.reproducirAnimacion("saltar");
+        this.temporizadorSalto = 0.5; // Cooldown para evitar spam
       }
     }
 
@@ -330,15 +345,23 @@ export class JugadorSimple {
     if (dist > rangoEfectivo) return false;
 
     const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.raiz.quaternion);
-
-    const resuelto = resolvePaseAlto({
+    const context = {
       balon,
       posicionJugador: this.raiz.position,
       signoAtaque: this.signoAtaque,
       contadorToques: this.contadorToques,
       estadisticas: this.stats,
       intencion: { ejeX, ejeZ, direccionJugador: forward },
-    });
+    };
+
+    let resuelto = false;
+    if (this.contadorToques === 0) {
+      resuelto = resolveRecepcion(context);
+    } else if (this.contadorToques === 1) {
+      resuelto = resolveColocacion(context);
+    } else {
+      resuelto = resolveAtaque(context);
+    }
 
     if (!resuelto) return false;
     this.contadorToques++;
@@ -351,25 +374,7 @@ export class JugadorSimple {
     ejeX = 0,
     ejeZ = 0,
   ): boolean {
-    const dist = this.raiz.position.distanceTo(balon.posicion);
-    const rangoEfectivo = this.indiceJugador === 0 ? this.stats.rangoGolpeo * 1.25 : this.stats.rangoGolpeo;
-    if (dist > rangoEfectivo) return false;
-
-    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.raiz.quaternion);
-
-    const resuelto = resolveAtaque({
-      balon,
-      posicionJugador: this.raiz.position,
-      signoAtaque: this.signoAtaque,
-      contadorToques: this.contadorToques,
-      estadisticas: this.stats,
-      intencion: { ejeX, ejeZ, direccionJugador: forward },
-    });
-
-    if (!resuelto) return false;
-    this.contadorToques++;
-    this.reproducirAnimacion("golpear");
-    return true;
+    return this.tryPaseAlto(balon, ejeX, ejeZ);
   }
 
   resetTouches(): void {

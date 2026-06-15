@@ -158,10 +158,10 @@ export class GestorEntradas {
     if (this.isKeyRelevant(evento.code)) {
       evento.preventDefault();
     }
-    if (evento.code === "Space") {
+    if (evento.code === "Space" && !this.teclasPresionadas.has("Space")) {
       this.saltoP1Presionado = true;
     }
-    if (evento.code === "Numpad0") {
+    if (evento.code === "Numpad0" && !this.teclasPresionadas.has("Numpad0")) {
       this.saltoP2Presionado = true;
     }
     if (evento.code === "KeyF") {

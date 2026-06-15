@@ -8,6 +8,7 @@ import { cargarModeloPiscina, cargarRedVoleibol } from "./assetLoaders";
 import { configurarIluminacionPiscina } from "./lighting";
 import { resolverColisionRed } from "../physics/NetCollision";
 import { ControladorCamara } from "./CameraController";
+import { TrajectoryVisualizer } from "../ui/trajectoryVisualizer";
 
 export class EscenaPiscina {
   escena: THREE.Scene;
@@ -19,6 +20,7 @@ export class EscenaPiscina {
   jugadorUno: JugadorSimple | null = null;
   jugadorDos: JugadorSimple | null = null;
   balon: Balon | null = null;
+  visualizadorTrayectoria: TrajectoryVisualizer | null = null;
 
   private controladorNPC: ControladorNPC | null = null;
   private ready = false;
@@ -43,6 +45,7 @@ export class EscenaPiscina {
   private async initAsync(): Promise<void> {
     await this.createPlayers();
     this.balon = new Balon(this.escena);
+    this.visualizadorTrayectoria = new TrajectoryVisualizer(this.escena);
     this.ready = true;
   }
 
@@ -161,6 +164,7 @@ export class EscenaPiscina {
     if (!this.balon || !this.jugadorUno || !this.jugadorDos) return;
 
     this.balon.update(dt);
+    this.visualizadorTrayectoria?.update(this.balon);
     resolverColisionRed(this.balon.posicion, this.balon.velocidad, this.balon.radio);
 
     if (entrada.consumePaseP1Pressed()) {
