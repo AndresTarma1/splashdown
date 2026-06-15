@@ -26,8 +26,8 @@ export class Ball {
       }
     );
 
-    this.position = new THREE.Vector3(0, 5, -10);
-    this.velocity = new THREE.Vector3(0, 4, 15);
+    this.position = new THREE.Vector3(-1.5, 6, 3);
+    this.velocity = new THREE.Vector3(0, 2, 0.5);
   }
 
   update(dt: number): void {

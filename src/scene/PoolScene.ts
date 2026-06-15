@@ -5,6 +5,7 @@ import { InputManager } from "../InputManager";
 import { SimplePlayer } from "../entities/SimplePlayer";
 import { currentBounds, scoreState, END_ZONE_THRESHOLD, WIN_SCORE } from "../utilidades/GameState";
 import { Ball } from "../entities/Ball";
+import { NpcController } from "../entities/NpcController";
 
 export class PoolScene {
   scene: THREE.Scene;
@@ -16,6 +17,9 @@ export class PoolScene {
   character: THREE.Group | null = null;
   playerOne: SimplePlayer | null = null;
   playerTwo: SimplePlayer | null = null;
+  private npcController: NpcController | null = null;
+  private p1TackledSuccessfully = false;
+  private p2TackledSuccessfully = false;
   ball: Ball | null = null;
   private cameraSide: number = 1;
   private cameraLerpSpeed: number = 2;
@@ -29,8 +33,8 @@ export class PoolScene {
   goalMessage: string = '';
   gameActive: boolean = true;
   private readonly goalPauseMs = 2500;
-  private readonly ballStartPos = new THREE.Vector3(0, 5, 0);
-  private readonly ballStartVel = new THREE.Vector3(0, 4, 0);
+  private readonly ballStartPos = new THREE.Vector3(-1.5, 6, 3);
+  private readonly ballStartVel = new THREE.Vector3(0, 2, 0.5);
 
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
@@ -83,6 +87,7 @@ export class PoolScene {
       playerIndex: 1,
       maxStamina: 100,
     });
+    this.npcController = new NpcController(this.playerTwo);
     this.scene.add(this.playerOne.root);
     this.scene.add(this.playerTwo.root);
 
@@ -319,6 +324,14 @@ export class PoolScene {
     this.controls.update();
 
     if (!this.gameActive) {
+      // Consumir/limpiar buffers de inputs durante la pausa del gol
+      input.consumeJumpP1Pressed();
+      input.consumeJumpP2Pressed();
+      input.consumeHitP1Pressed();
+      input.consumeHitP2Pressed();
+      input.consumeTackleP1Pressed();
+      input.consumeTackleP2Pressed();
+
       this.goalTimer -= dt * 1000;
       if (this.goalTimer <= 0) {
         this.resetAfterGoal();
@@ -327,10 +340,96 @@ export class PoolScene {
       return;
     }
 
-    if (this.playerOne) this.playerOne.update(dt, input.getP1MoveAxisX(), input.getP1MoveAxisZ(), input.consumeJumpP1Pressed(), this.camera);
-    if (this.playerTwo) this.playerTwo.update(dt, input.getP2MoveAxisX(), input.getP2MoveAxisZ(), input.consumeJumpP2Pressed(), this.camera);
+    const wasP1Tackling = this.playerOne ? this.playerOne.tackleActiveTimer > 0 : false;
+    const wasP2Tackling = this.playerTwo ? this.playerTwo.tackleActiveTimer > 0 : false;
 
+    // Procesar inputs de Tacleo
+    if (this.playerOne && input.consumeTackleP1Pressed()) {
+      if (this.playerOne.tryTackle(input.getP1MoveAxisX(), input.getP1MoveAxisZ(), this.camera)) {
+        this.p1TackledSuccessfully = false;
+      }
+    }
+
+    // Actualizar Jugador 2 (Humano o NPC)
+    if (this.playerTwo && this.ball) {
+      if (this.npcController && this.playerOne) {
+        const npcInput = this.npcController.update(dt, this.ball, this.playerOne);
+        
+        if (npcInput.tackle) {
+          if (this.playerTwo.tryTackle(npcInput.axisX, npcInput.axisZ, this.camera)) {
+            this.p2TackledSuccessfully = false;
+          }
+        }
+
+        this.playerTwo.update(dt, npcInput.axisX, npcInput.axisZ, npcInput.jump, this.camera);
+        
+        if (npcInput.hit && this.playerTwo.touchCount < 3) {
+          if (this.playerTwo.tryHitBall(this.ball)) {
+            scoreState.lastTouchBy = 'P2';
+            this.playerOne.resetTouches();
+          }
+        }
+      } else {
+        if (input.consumeTackleP2Pressed()) {
+          if (this.playerTwo.tryTackle(input.getP2MoveAxisX(), input.getP2MoveAxisZ(), this.camera)) {
+            this.p2TackledSuccessfully = false;
+          }
+        }
+        this.playerTwo.update(dt, input.getP2MoveAxisX(), input.getP2MoveAxisZ(), input.consumeJumpP2Pressed(), this.camera);
+      }
+    }
+
+    // Actualizar Jugador 1
+    if (this.playerOne) {
+      this.playerOne.update(dt, input.getP1MoveAxisX(), input.getP1MoveAxisZ(), input.consumeJumpP1Pressed(), this.camera);
+    }
+
+    // Resolver consecuencias del Tacleo
     if (this.ball && this.playerOne && this.playerTwo) {
+      const isP1Tackling = this.playerOne.tackleActiveTimer > 0;
+      const isP2Tackling = this.playerTwo.tackleActiveTimer > 0;
+
+      // Colisión de Tacleo P1 -> P2
+      if (isP1Tackling) {
+        const dist = this.playerOne.root.position.distanceTo(this.playerTwo.root.position);
+        const oppDistToBall = this.playerTwo.root.position.distanceTo(this.ball.position);
+        if (dist < 2.0 && oppDistToBall < 2.5) {
+          // Éxito: aturdir rival, robar balón
+          this.playerTwo.stunTimer = 1.2;
+          this.ball.velocity.set(0, 5, -this.playerOne.attackSign * 14);
+          this.playerOne.tackleActiveTimer = 0;
+          this.p1TackledSuccessfully = true;
+          scoreState.lastTouchBy = 'P1';
+          this.playerTwo.resetTouches();
+        }
+      } else if (wasP1Tackling && !this.p1TackledSuccessfully) {
+        // Falló: Penalización (Balón libre en tu End Zone)
+        this.ball.position.set(0, 4, 5.0); // Cerca de End Zone de P1 (Z > 4.8)
+        this.ball.velocity.set(0, 1, 0);
+        this.p1TackledSuccessfully = false; // Resetear
+      }
+
+      // Colisión de Tacleo P2 -> P1
+      if (isP2Tackling) {
+        const dist = this.playerTwo.root.position.distanceTo(this.playerOne.root.position);
+        const oppDistToBall = this.playerOne.root.position.distanceTo(this.ball.position);
+        if (dist < 2.0 && oppDistToBall < 2.5) {
+          // Éxito: aturdir rival, robar balón
+          this.playerOne.stunTimer = 1.2;
+          this.ball.velocity.set(0, 5, -this.playerTwo.attackSign * 14);
+          this.playerTwo.tackleActiveTimer = 0;
+          this.p2TackledSuccessfully = true;
+          scoreState.lastTouchBy = 'P2';
+          this.playerOne.resetTouches();
+        }
+      } else if (wasP2Tackling && !this.p2TackledSuccessfully) {
+        // Falló: Penalización (Balón libre en tu End Zone)
+        this.ball.position.set(0, 4, -5.0); // Cerca de End Zone de P2 (Z < -4.8)
+        this.ball.velocity.set(0, 1, 0);
+        this.p2TackledSuccessfully = false; // Resetear
+      }
+
+      // Actualizar balón
       const prevZ = this.ball.position.z;
       this.ball.update(dt);
 
@@ -342,19 +441,30 @@ export class PoolScene {
         this.playerTwo.resetTouches();
       }
 
-      const p2InAir = this.playerTwo ? this.playerTwo.root.position.y > 0 : false;
-      if (this.ball.position.z > END_ZONE_THRESHOLD && this.playerTwo && this.playerTwo.root.position.z > END_ZONE_THRESHOLD && p2InAir) {
+      // Si el balón toca el suelo de la piscina -> 1 punto para el rival
+      if (this.ball.position.y - this.ball.radius <= currentBounds.minY + 0.15) {
+        if (this.ball.position.z > 0) {
+          this.recordGoal('P2', 1);
+        } else {
+          this.recordGoal('P1', 1);
+        }
+        return;
+      }
+
+      // Lógica de Touchdown (3 puntos)
+      const p2InAir = this.playerTwo.root.position.y > 0;
+      if (this.ball.position.z > END_ZONE_THRESHOLD && this.playerTwo.root.position.z > END_ZONE_THRESHOLD && p2InAir) {
         const dist = this.ball.position.distanceTo(this.playerTwo.root.position);
         if (dist < 2.0) {
-          this.recordGoal('P2');
+          this.recordGoal('P2', 3);
           return;
         }
       }
-      const p1InAir = this.playerOne ? this.playerOne.root.position.y > 0 : false;
-      if (this.ball.position.z < -END_ZONE_THRESHOLD && this.playerOne && this.playerOne.root.position.z < -END_ZONE_THRESHOLD && p1InAir) {
+      const p1InAir = this.playerOne.root.position.y > 0;
+      if (this.ball.position.z < -END_ZONE_THRESHOLD && this.playerOne.root.position.z < -END_ZONE_THRESHOLD && p1InAir) {
         const dist = this.ball.position.distanceTo(this.playerOne.root.position);
         if (dist < 2.0) {
-          this.recordGoal('P1');
+          this.recordGoal('P1', 3);
           return;
         }
       }
@@ -363,12 +473,6 @@ export class PoolScene {
         if (this.playerOne.tryHitBall(this.ball)) {
           scoreState.lastTouchBy = 'P1';
           this.playerTwo.resetTouches();
-        }
-      }
-      if (input.consumeHitP2Pressed() && this.playerTwo.touchCount < 3) {
-        if (this.playerTwo.tryHitBall(this.ball)) {
-          scoreState.lastTouchBy = 'P2';
-          this.playerOne.resetTouches();
         }
       }
 
@@ -388,11 +492,11 @@ export class PoolScene {
     if (this.mixer) this.mixer.update(dt);
   }
 
-  private recordGoal(scorer: 'P1' | 'P2'): void {
+  private recordGoal(scorer: 'P1' | 'P2', points: number = 1): void {
     if (scorer === 'P1') {
-      scoreState.p1++;
+      scoreState.p1 += points;
     } else {
-      scoreState.p2++;
+      scoreState.p2 += points;
     }
 
     if (scoreState.p1 >= WIN_SCORE) {
@@ -402,18 +506,25 @@ export class PoolScene {
     }
 
     this.goalSide = scorer;
-    this.goalMessage = `${scorer === 'P1' ? 'P1' : 'P2'} scores!`;
+    this.goalMessage = `${scorer === 'P1' ? 'P1' : 'P2'} scores ${points} pt${points > 1 ? 's' : ''}!`;
     this.goalTimer = this.goalPauseMs;
     this.gameActive = false;
   }
 
   private resetAfterGoal(): void {
     if (this.ball) {
-      this.ball.velocity.copy(this.ballStartVel);
-      this.ball.position.copy(this.ballStartPos);
+      if (this.goalSide === 'P2') {
+        // Sacar del lado del NPC (P2, Z < 0)
+        this.ball.velocity.set(0, 2, -0.5);
+        this.ball.position.set(1.5, 6, -3);
+      } else {
+        // Sacar del lado del Humano (P1, Z > 0)
+        this.ball.velocity.set(0, 2, 0.5);
+        this.ball.position.set(-1.5, 6, 3);
+      }
     }
-    if (this.playerOne) this.playerOne.resetForGoal();
-    if (this.playerTwo) this.playerTwo.resetForGoal();
+    this.playerOne?.resetForGoal();
+    this.playerTwo?.resetForGoal();
     scoreState.lastTouchBy = null;
     this.goalSide = null;
     this.goalMessage = '';

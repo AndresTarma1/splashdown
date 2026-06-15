@@ -15,7 +15,7 @@ export interface ScoreState {
 }
 
 export const currentBounds: ArenaBounds = { minX: -10, maxX: 10, minY: -3, maxY: 10, minZ: -6, maxZ: 6 };
-export const END_ZONE_THRESHOLD = 22;
+export const END_ZONE_THRESHOLD = 4.8;
 export const WIN_SCORE = 5;
 
 export const scoreState: ScoreState = {

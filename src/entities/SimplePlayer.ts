@@ -37,9 +37,16 @@ export class SimplePlayer {
   private readonly staminaDrain = 8;
   private readonly staminaRegen = 4;
   private readonly lowStaminaMultiplier = 0.4;
-  private readonly hitRange = 1.2;
-  private readonly hitForce = 14;
-  private readonly spikeForce = 20;
+  private readonly hitRange = 2.0; // Rango más generoso para un control perfecto
+  private readonly hitForce = 12;
+  private readonly spikeForce = 22;
+
+  // Propiedades de Tacleo y Aturdimiento
+  stunTimer = 0;
+  tackleCooldown = 0;
+  tackleActiveTimer = 0;
+  tackleDashDir = new THREE.Vector3();
+  private readonly bodyColor: number;
 
   constructor(options: SimplePlayerOptions) {
     this.playerIndex = options.playerIndex ?? 0;
@@ -49,6 +56,7 @@ export class SimplePlayer {
     this.maxStamina = options.maxStamina ?? 100;
     this.currentStamina = this.maxStamina;
     this.attackSign = options.attackSign ?? (options.startZ > 0 ? -1 : 1);
+    this.bodyColor = options.bodyColor;
     this.root = new THREE.Group();
     this.root.name = this.playerIndex === 0 ? "PlayerOne" : "PlayerTwo";
 
@@ -84,10 +92,67 @@ export class SimplePlayer {
     this.root.position.set(options.startX, -1.0, options.startZ);
   }
 
+  tryTackle(axisX: number, axisZ: number, camera?: THREE.PerspectiveCamera): boolean {
+    if (this.tackleCooldown > 0 || this.stunTimer > 0 || this.tackleActiveTimer > 0) return false;
+
+    this.tackleCooldown = 1.8; // Cooldown de tacleo
+    this.tackleActiveTimer = 0.22; // Duración del Dash
+
+    // Calcular dirección del dash
+    let dashDir = new THREE.Vector3();
+    if (camera && (axisX !== 0 || axisZ !== 0)) {
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      forward.y = 0;
+      forward.normalize();
+      const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+      dashDir.addScaledVector(forward, -axisZ).addScaledVector(right, axisX).normalize();
+    } else {
+      dashDir.set(axisX, 0, axisZ);
+    }
+
+    if (dashDir.lengthSq() === 0) {
+      dashDir.set(0, 0, this.attackSign);
+    }
+    dashDir.normalize();
+    this.tackleDashDir.copy(dashDir);
+
+    return true;
+  }
+
   update(dt: number, axisX: number, axisZ: number, jumpPressed: boolean, camera?: THREE.PerspectiveCamera): void {
     if (dt > 0.1) dt = 0.1;
 
+    // Actualizar temporizadores
+    if (this.stunTimer > 0) {
+      this.stunTimer -= dt;
+      (this.body.material as THREE.MeshStandardMaterial).color.setHex(0x555555); // Gris cuando está aturdido
+      // No se puede mover
+      this.applyFrictionAndGravity(dt);
+      return;
+    }
+
+    if (this.tackleCooldown > 0) {
+      this.tackleCooldown -= dt;
+    }
+
     const estaBajoAgua = this.root.position.y < this.nivelAgua;
+
+    if (this.tackleActiveTimer > 0) {
+      this.tackleActiveTimer -= dt;
+      (this.body.material as THREE.MeshStandardMaterial).color.setHex(0xffaa00); // Color naranja/amarillo de tacleo
+      
+      // Mover al jugador rápido en la dirección del dash
+      const tackleSpeed = 16.0;
+      this.root.position.addScaledVector(this.tackleDashDir, tackleSpeed * dt);
+      this.clampToBounds();
+      this.applyFrictionAndGravity(dt);
+      return;
+    }
+
+    // Restaurar color normal
+    (this.body.material as THREE.MeshStandardMaterial).color.setHex(this.bodyColor);
+
     const seMueve = axisX !== 0 || axisZ !== 0;
 
     if (estaBajoAgua && seMueve) {
@@ -119,10 +184,7 @@ export class SimplePlayer {
       this.root.position.z += axisZ * velocidadActual * dt;
     }
 
-    if (this.root.position.x < currentBounds.minX) this.root.position.x = currentBounds.minX;
-    if (this.root.position.x > currentBounds.maxX) this.root.position.x = currentBounds.maxX;
-    if (this.root.position.z < currentBounds.minZ) this.root.position.z = currentBounds.minZ;
-    if (this.root.position.z > currentBounds.maxZ) this.root.position.z = currentBounds.maxZ;
+    this.clampToBounds();
 
     if (estaBajoAgua) {
       const profundidad = this.nivelAgua - this.root.position.y;
@@ -162,6 +224,30 @@ export class SimplePlayer {
     }
   }
 
+  private applyFrictionAndGravity(dt: number): void {
+    const estaBajoAgua = this.root.position.y < this.nivelAgua;
+    if (estaBajoAgua) {
+      const profundidad = this.nivelAgua - this.root.position.y;
+      this.verticalVelocity += (this.flotabilidad * profundidad - this.gravity * 0.4) * dt;
+      this.verticalVelocity *= Math.pow(this.friccionAgua, dt * 60);
+    } else {
+      this.verticalVelocity -= this.gravity * dt;
+      this.verticalVelocity *= Math.pow(this.friccionAire, dt * 60);
+    }
+    this.root.position.y += this.verticalVelocity * dt;
+    if (this.root.position.y <= currentBounds.minY) {
+      this.root.position.y = currentBounds.minY;
+      this.verticalVelocity = Math.max(0, this.verticalVelocity);
+    }
+  }
+
+  private clampToBounds(): void {
+    if (this.root.position.x < currentBounds.minX) this.root.position.x = currentBounds.minX;
+    if (this.root.position.x > currentBounds.maxX) this.root.position.x = currentBounds.maxX;
+    if (this.root.position.z < currentBounds.minZ) this.root.position.z = currentBounds.minZ;
+    if (this.root.position.z > currentBounds.maxZ) this.root.position.z = currentBounds.maxZ;
+  }
+
   get touchPhase(): TouchPhase {
     if (this.touchCount === 0) return 'idle';
     if (this.touchCount === 1) return 'reception';
@@ -171,14 +257,18 @@ export class SimplePlayer {
 
   tryHitBall(ball: Ball): boolean {
     const dist = this.root.position.distanceTo(ball.position);
-    if (dist > this.hitRange) return false;
+    if (dist > (this.playerIndex === 0 ? this.hitRange * 1.25 : this.hitRange)) return false;
 
     if (this.touchCount >= 2) {
-      const dir = new THREE.Vector3(0, 0.6, this.attackSign);
+      // Remate (Spike): Hacia el campo rival
+      const dir = new THREE.Vector3(0, 0.4, this.attackSign);
       dir.normalize();
       ball.velocity.copy(dir.multiplyScalar(this.spikeForce));
     } else {
-      ball.hit(this.root.position, this.hitForce);
+      // Recepción / Colocación: El balón va hacia arriba y ligeramente hacia el propio campo para poder controlarlo
+      const dir = new THREE.Vector3(0, 1.2, -this.attackSign * 0.2);
+      dir.normalize();
+      ball.velocity.copy(dir.multiplyScalar(this.hitForce));
     }
 
     this.touchCount++;

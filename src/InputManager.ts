@@ -3,8 +3,13 @@ export class InputManager {
   private jumpP1Pressed = false;
   private jumpP2Pressed = false;
   private prevGamepadJumpPressed = false;
+  private prevGamepadTacklePressed = false;
+  private prevGamepadPausePressed = false;
   private hitP1Pressed = false;
   private hitP2Pressed = false;
+  private tackleP1Pressed = false;
+  private tackleP2Pressed = false;
+  private pausePressed = false;
 
   constructor() {
     window.addEventListener("keydown", this.handleKeyDown);
@@ -64,17 +69,49 @@ export class InputManager {
     return pressed;
   }
 
+  consumeTackleP1Pressed(): boolean {
+    const pressed = this.tackleP1Pressed;
+    this.tackleP1Pressed = false;
+    return pressed;
+  }
+
+  consumeTackleP2Pressed(): boolean {
+    const pressed = this.tackleP2Pressed;
+    this.tackleP2Pressed = false;
+    return pressed;
+  }
+
+  consumePausePressed(): boolean {
+    const pressed = this.pausePressed;
+    this.pausePressed = false;
+    return pressed;
+  }
+
   update(): void {
     const gamepad = this.getGamepad();
     if (!gamepad) {
       this.prevGamepadJumpPressed = false;
+      this.prevGamepadTacklePressed = false;
+      this.prevGamepadPausePressed = false;
       return;
     }
-    const jumpPressed = Boolean(gamepad.buttons[0]?.pressed);
+    const jumpPressed = Boolean(gamepad.buttons[0]?.pressed); // Botón A
     if (jumpPressed && !this.prevGamepadJumpPressed) {
       this.jumpP1Pressed = true;
     }
     this.prevGamepadJumpPressed = jumpPressed;
+
+    const tacklePressed = Boolean(gamepad.buttons[2]?.pressed); // Botón X
+    if (tacklePressed && !this.prevGamepadTacklePressed) {
+      this.tackleP1Pressed = true;
+    }
+    this.prevGamepadTacklePressed = tacklePressed;
+
+    const pausePressed = Boolean(gamepad.buttons[9]?.pressed); // Botón Start
+    if (pausePressed && !this.prevGamepadPausePressed) {
+      this.pausePressed = true;
+    }
+    this.prevGamepadPausePressed = pausePressed;
   }
 
   private getGamepad(): Gamepad | null {
@@ -98,6 +135,15 @@ export class InputManager {
     if (event.code === "Numpad1") {
       this.hitP2Pressed = true;
     }
+    if (event.code === "KeyQ") {
+      this.tackleP1Pressed = true;
+    }
+    if (event.code === "Numpad2") {
+      this.tackleP2Pressed = true;
+    }
+    if (event.code === "Escape") {
+      this.pausePressed = true;
+    }
     this.keysDown.add(event.code);
   };
 
@@ -113,8 +159,13 @@ export class InputManager {
     this.jumpP1Pressed = false;
     this.jumpP2Pressed = false;
     this.prevGamepadJumpPressed = false;
+    this.prevGamepadTacklePressed = false;
+    this.prevGamepadPausePressed = false;
     this.hitP1Pressed = false;
     this.hitP2Pressed = false;
+    this.tackleP1Pressed = false;
+    this.tackleP2Pressed = false;
+    this.pausePressed = false;
   };
 
   private isRelevantKey(code: string): boolean {
@@ -127,6 +178,9 @@ export class InputManager {
       code === "KeyD" ||
       code === "KeyE" ||
       code === "Numpad1" ||
+      code === "KeyQ" ||
+      code === "Numpad2" ||
+      code === "Escape" ||
       code === "ArrowUp" ||
       code === "ArrowDown" ||
       code === "ArrowLeft" ||
