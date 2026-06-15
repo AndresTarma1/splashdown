@@ -3,7 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { InputManager } from "../InputManager";
 import { SimplePlayer } from "../entities/SimplePlayer";
-import { currentBounds } from "../utilidades/GameState";
+import { currentBounds, scoreState, END_ZONE_THRESHOLD, WIN_SCORE } from "../utilidades/GameState";
 import { Ball } from "../entities/Ball";
 
 export class PoolScene {
@@ -23,6 +23,14 @@ export class PoolScene {
     new THREE.Vector3(-6.5, -0.9, -0.2),
     new THREE.Vector3(6.5, 1.5, 0.2),
   );
+
+  goalTimer: number = 0;
+  goalSide: 'P1' | 'P2' | null = null;
+  goalMessage: string = '';
+  gameActive: boolean = true;
+  private readonly goalPauseMs = 2500;
+  private readonly ballStartPos = new THREE.Vector3(0, 5, 0);
+  private readonly ballStartVel = new THREE.Vector3(0, 4, 0);
 
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
@@ -64,7 +72,7 @@ export class PoolScene {
       startZ: 5,
       bodyColor: 0x1d6fb5,
       accentColor: 0xeaf6ff,
-      controllable: true,
+      playerIndex: 0,
       maxStamina: 100,
     });
     this.playerTwo = new SimplePlayer({
@@ -72,7 +80,7 @@ export class PoolScene {
       startZ: -5,
       bodyColor: 0xd85f57,
       accentColor: 0xffefe8,
-      controllable: false,
+      playerIndex: 1,
       maxStamina: 100,
     });
     this.scene.add(this.playerOne.root);
@@ -310,8 +318,17 @@ export class PoolScene {
   update(dt: number, input: InputManager): void {
     this.controls.update();
 
-    if (this.playerOne) this.playerOne.update(dt, input, this.camera);
-    if (this.playerTwo) this.playerTwo.update(dt, input, this.camera);
+    if (!this.gameActive) {
+      this.goalTimer -= dt * 1000;
+      if (this.goalTimer <= 0) {
+        this.resetAfterGoal();
+      }
+      if (this.mixer) this.mixer.update(dt);
+      return;
+    }
+
+    if (this.playerOne) this.playerOne.update(dt, input.getP1MoveAxisX(), input.getP1MoveAxisZ(), input.consumeJumpP1Pressed(), this.camera);
+    if (this.playerTwo) this.playerTwo.update(dt, input.getP2MoveAxisX(), input.getP2MoveAxisZ(), input.consumeJumpP2Pressed(), this.camera);
 
     if (this.ball && this.playerOne && this.playerTwo) {
       const prevZ = this.ball.position.z;
@@ -325,13 +342,32 @@ export class PoolScene {
         this.playerTwo.resetTouches();
       }
 
+      const p2InAir = this.playerTwo ? this.playerTwo.root.position.y > 0 : false;
+      if (this.ball.position.z > END_ZONE_THRESHOLD && this.playerTwo && this.playerTwo.root.position.z > END_ZONE_THRESHOLD && p2InAir) {
+        const dist = this.ball.position.distanceTo(this.playerTwo.root.position);
+        if (dist < 2.0) {
+          this.recordGoal('P2');
+          return;
+        }
+      }
+      const p1InAir = this.playerOne ? this.playerOne.root.position.y > 0 : false;
+      if (this.ball.position.z < -END_ZONE_THRESHOLD && this.playerOne && this.playerOne.root.position.z < -END_ZONE_THRESHOLD && p1InAir) {
+        const dist = this.ball.position.distanceTo(this.playerOne.root.position);
+        if (dist < 2.0) {
+          this.recordGoal('P1');
+          return;
+        }
+      }
+
       if (input.consumeHitP1Pressed() && this.playerOne.touchCount < 3) {
         if (this.playerOne.tryHitBall(this.ball)) {
+          scoreState.lastTouchBy = 'P1';
           this.playerTwo.resetTouches();
         }
       }
       if (input.consumeHitP2Pressed() && this.playerTwo.touchCount < 3) {
         if (this.playerTwo.tryHitBall(this.ball)) {
+          scoreState.lastTouchBy = 'P2';
           this.playerOne.resetTouches();
         }
       }
@@ -350,6 +386,38 @@ export class PoolScene {
     }
 
     if (this.mixer) this.mixer.update(dt);
+  }
+
+  private recordGoal(scorer: 'P1' | 'P2'): void {
+    if (scorer === 'P1') {
+      scoreState.p1++;
+    } else {
+      scoreState.p2++;
+    }
+
+    if (scoreState.p1 >= WIN_SCORE) {
+      scoreState.winner = 'P1';
+    } else if (scoreState.p2 >= WIN_SCORE) {
+      scoreState.winner = 'P2';
+    }
+
+    this.goalSide = scorer;
+    this.goalMessage = `${scorer === 'P1' ? 'P1' : 'P2'} scores!`;
+    this.goalTimer = this.goalPauseMs;
+    this.gameActive = false;
+  }
+
+  private resetAfterGoal(): void {
+    if (this.ball) {
+      this.ball.velocity.copy(this.ballStartVel);
+      this.ball.position.copy(this.ballStartPos);
+    }
+    if (this.playerOne) this.playerOne.resetForGoal();
+    if (this.playerTwo) this.playerTwo.resetForGoal();
+    scoreState.lastTouchBy = null;
+    this.goalSide = null;
+    this.goalMessage = '';
+    this.gameActive = true;
   }
 
   private onResize(container: HTMLElement): void {

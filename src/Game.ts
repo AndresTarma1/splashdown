@@ -1,15 +1,19 @@
 import { PoolScene } from './scene/PoolScene';
 import { InputManager } from './InputManager';
+import { HUD } from './ui/HUD';
+import { scoreState } from './utilidades/GameState';
 
 export class Game {
   private scene: PoolScene;
   private input: InputManager;
+  private hud: HUD;
   private lastTime: number = 0;
   private running: boolean = false;
 
   constructor(container: HTMLElement) {
     this.input = new InputManager();
     this.scene = new PoolScene(container);
+    this.hud = new HUD();
     this.running = true;
     this.lastTime = performance.now();
   }
@@ -30,6 +34,21 @@ export class Game {
   private update(dt: number): void {
     this.input.update();
     this.scene.update(dt, this.input);
+
+    if (this.scene.playerOne && this.scene.playerTwo) {
+      this.hud.update({
+        p1Score: scoreState.p1,
+        p2Score: scoreState.p2,
+        p1Stamina: this.scene.playerOne.staminaPercent,
+        p2Stamina: this.scene.playerTwo.staminaPercent,
+        p1TouchCount: this.scene.playerOne.touchCount,
+        p2TouchCount: this.scene.playerTwo.touchCount,
+        p1TouchPhase: this.scene.playerOne.touchPhase,
+        p2TouchPhase: this.scene.playerTwo.touchPhase,
+        goalMessage: this.scene.goalMessage,
+        winner: scoreState.winner,
+      });
+    }
   }
 
   private render(): void {

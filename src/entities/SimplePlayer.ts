@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { InputManager } from "../InputManager";
 import { currentBounds } from "../utilidades/GameState";
 import { Ball } from "./Ball";
 
@@ -8,7 +7,7 @@ export interface SimplePlayerOptions {
   startZ: number;
   bodyColor: number;
   accentColor: number;
-  controllable: boolean;
+  playerIndex?: number;
   maxStamina?: number;
   attackSign?: number;
 }
@@ -18,11 +17,13 @@ export type TouchPhase = 'idle' | 'reception' | 'setup' | 'spike';
 export class SimplePlayer {
   readonly root: THREE.Group;
   readonly playerIndex: number;
+  readonly label: 'P1' | 'P2';
+  readonly startX: number;
+  readonly startZ: number;
   private readonly body: THREE.Mesh;
   private readonly moveSpeed = 6.0;
   private readonly jumpForce = 12.0;
   private readonly gravity = 18;
-  private readonly controllable: boolean;
   private verticalVelocity = 0;
   private readonly nivelAgua = 0.0;
   private readonly flotabilidad = 22;
@@ -41,13 +42,15 @@ export class SimplePlayer {
   private readonly spikeForce = 20;
 
   constructor(options: SimplePlayerOptions) {
-    this.controllable = options.controllable;
-    this.playerIndex = options.controllable ? 0 : 1;
+    this.playerIndex = options.playerIndex ?? 0;
+    this.label = this.playerIndex === 0 ? 'P1' : 'P2';
+    this.startX = options.startX;
+    this.startZ = options.startZ;
     this.maxStamina = options.maxStamina ?? 100;
     this.currentStamina = this.maxStamina;
     this.attackSign = options.attackSign ?? (options.startZ > 0 ? -1 : 1);
     this.root = new THREE.Group();
-    this.root.name = options.controllable ? "PlayerOne" : "PlayerTwo";
+    this.root.name = this.playerIndex === 0 ? "PlayerOne" : "PlayerTwo";
 
     const bodyGeometry = new THREE.CapsuleGeometry(0.32, 0.9, 4, 8);
     const bodyMaterial = new THREE.MeshStandardMaterial({
@@ -81,13 +84,9 @@ export class SimplePlayer {
     this.root.position.set(options.startX, -1.0, options.startZ);
   }
 
-  update(dt: number, input: InputManager, camera?: THREE.PerspectiveCamera): void {
-    if (!this.controllable) return;
-
+  update(dt: number, axisX: number, axisZ: number, jumpPressed: boolean, camera?: THREE.PerspectiveCamera): void {
     if (dt > 0.1) dt = 0.1;
 
-    const axisX = input.getMoveAxisX();
-    const axisZ = input.getMoveAxisZ();
     const estaBajoAgua = this.root.position.y < this.nivelAgua;
     const seMueve = axisX !== 0 || axisZ !== 0;
 
@@ -134,7 +133,7 @@ export class SimplePlayer {
       this.verticalVelocity *= Math.pow(this.friccionAire, dt * 60);
     }
 
-    if (input.consumeJumpPressed()) {
+    if (jumpPressed) {
       if (estaBajoAgua || this.isOnPoolFloor()) {
         this.verticalVelocity = this.jumpForce;
       }
@@ -188,6 +187,17 @@ export class SimplePlayer {
 
   resetTouches(): void {
     this.touchCount = 0;
+  }
+
+  resetForGoal(): void {
+    this.root.position.set(this.startX, -1.0, this.startZ);
+    this.verticalVelocity = 0;
+    this.touchCount = 0;
+    this.currentStamina = this.maxStamina;
+  }
+
+  get staminaPercent(): number {
+    return this.currentStamina / this.maxStamina;
   }
 
   private isOnPoolFloor(): boolean {

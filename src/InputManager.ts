@@ -1,6 +1,7 @@
 export class InputManager {
   private readonly keysDown = new Set<string>();
-  private jumpPressed = false;
+  private jumpP1Pressed = false;
+  private jumpP2Pressed = false;
   private prevGamepadJumpPressed = false;
   private hitP1Pressed = false;
   private hitP2Pressed = false;
@@ -11,41 +12,43 @@ export class InputManager {
     window.addEventListener("blur", this.handleBlur);
   }
 
-  getMoveAxisX(): number {
+  getP1MoveAxisX(): number {
     let axis = 0;
-    if (this.keysDown.has("KeyA") || this.keysDown.has("ArrowLeft")) {
-      axis -= 1;
-    }
-    if (this.keysDown.has("KeyD") || this.keysDown.has("ArrowRight")) {
-      axis += 1;
-    }
-    const gamepad = this.getGamepad();
-    if (gamepad) {
-      const stick = Math.abs(gamepad.axes[0] ?? 0) > 0.2 ? gamepad.axes[0] : 0;
-      axis += stick;
-    }
-    return Math.max(-1, Math.min(1, axis));
+    if (this.keysDown.has("KeyA")) { axis -= 1; }
+    if (this.keysDown.has("KeyD")) { axis += 1; }
+    return axis;
   }
 
-  getMoveAxisZ(): number {
+  getP1MoveAxisZ(): number {
     let axis = 0;
-    if (this.keysDown.has("KeyW") || this.keysDown.has("ArrowUp")) {
-      axis -= 1;
-    }
-    if (this.keysDown.has("KeyS") || this.keysDown.has("ArrowDown")) {
-      axis += 1;
-    }
-    const gamepad = this.getGamepad();
-    if (gamepad) {
-      const stick = Math.abs(gamepad.axes[1] ?? 0) > 0.2 ? gamepad.axes[1] : 0;
-      axis += stick;
-    }
-    return Math.max(-1, Math.min(1, axis));
+    if (this.keysDown.has("KeyW")) { axis -= 1; }
+    if (this.keysDown.has("KeyS")) { axis += 1; }
+    return axis;
   }
 
-  consumeJumpPressed(): boolean {
-    const pressed = this.jumpPressed;
-    this.jumpPressed = false;
+  getP2MoveAxisX(): number {
+    let axis = 0;
+    if (this.keysDown.has("ArrowLeft")) { axis -= 1; }
+    if (this.keysDown.has("ArrowRight")) { axis += 1; }
+    return axis;
+  }
+
+  getP2MoveAxisZ(): number {
+    let axis = 0;
+    if (this.keysDown.has("ArrowUp")) { axis -= 1; }
+    if (this.keysDown.has("ArrowDown")) { axis += 1; }
+    return axis;
+  }
+
+  consumeJumpP1Pressed(): boolean {
+    const pressed = this.jumpP1Pressed;
+    this.jumpP1Pressed = false;
+    return pressed;
+  }
+
+  consumeJumpP2Pressed(): boolean {
+    const pressed = this.jumpP2Pressed;
+    this.jumpP2Pressed = false;
     return pressed;
   }
 
@@ -69,7 +72,7 @@ export class InputManager {
     }
     const jumpPressed = Boolean(gamepad.buttons[0]?.pressed);
     if (jumpPressed && !this.prevGamepadJumpPressed) {
-      this.jumpPressed = true;
+      this.jumpP1Pressed = true;
     }
     this.prevGamepadJumpPressed = jumpPressed;
   }
@@ -84,7 +87,10 @@ export class InputManager {
       event.preventDefault();
     }
     if (event.code === "Space") {
-      this.jumpPressed = true;
+      this.jumpP1Pressed = true;
+    }
+    if (event.code === "Numpad0") {
+      this.jumpP2Pressed = true;
     }
     if (event.code === "KeyE") {
       this.hitP1Pressed = true;
@@ -104,7 +110,8 @@ export class InputManager {
 
   private handleBlur = (): void => {
     this.keysDown.clear();
-    this.jumpPressed = false;
+    this.jumpP1Pressed = false;
+    this.jumpP2Pressed = false;
     this.prevGamepadJumpPressed = false;
     this.hitP1Pressed = false;
     this.hitP2Pressed = false;
@@ -113,6 +120,7 @@ export class InputManager {
   private isRelevantKey(code: string): boolean {
     return (
       code === "Space" ||
+      code === "Numpad0" ||
       code === "KeyW" ||
       code === "KeyA" ||
       code === "KeyS" ||
