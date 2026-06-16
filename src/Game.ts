@@ -1,5 +1,6 @@
 import { EscenaPiscina } from "./scene/PoolScene";
 import { GestorEntradas } from "./InputManager";
+import { ConfigJuego } from "./types";
 
 export class Juego {
   private escena: EscenaPiscina;
@@ -7,9 +8,9 @@ export class Juego {
   private ultimoTiempo = 0;
   private ejecutando = false;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, config: ConfigJuego) {
     this.entrada = new GestorEntradas();
-    this.escena = new EscenaPiscina(container);
+    this.escena = new EscenaPiscina(container, config);
     this.ejecutando = true;
     this.ultimoTiempo = performance.now();
   }

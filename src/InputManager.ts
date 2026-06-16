@@ -219,8 +219,6 @@ export class GestorEntradas {
     this.especialP2Presionado = false;
     this.tacleoP1Presionado = false;
     this.tacleoP2Presionado = false;
-    this.tacleoP1Presionado = false;
-    this.tacleoP2Presionado = false;
     this.pausaPresionado = false;
   };
 

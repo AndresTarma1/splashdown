@@ -13,7 +13,7 @@ export function cargarModeloPiscina(
     "/assets/swimming_pool2.glb",
     (gltf) => {
       const modeloPiscina = gltf.scene;
-      const escalaPiscina = 3.5;
+      const escalaPiscina = 2.5;
       modeloPiscina.scale.set(escalaPiscina, escalaPiscina, escalaPiscina);
       modeloPiscina.position.set(0, 0, 0);
 

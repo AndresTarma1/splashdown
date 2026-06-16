@@ -2,15 +2,51 @@ import * as THREE from "three";
 import { JugadorSimple } from "./SimplePlayer";
 import { Balon } from "./Ball";
 
-export class ControladorNPC {
-  private jugador: JugadorSimple;
-  private retrasoReaccion = 0.06;
-  private temporizadorReaccion = 0.06;
-  private enfriamientoGolpe = 0;
-  private ultimaDecision = { axisX: 0, axisZ: 0, jump: false, hit: false, tackle: false };
+const GRAVEDAD = 18;
 
-  constructor(jugador: JugadorSimple) {
+/**
+ * Predice dónde aterrizará el balón en y = nivelObjetivo.
+ * Resuelve la ecuación cuadrática: pos.y + vel.y·t - 0.5·g·t² = nivelObjetivo
+ */
+function predecirAterrizaje(
+  pos: THREE.Vector3,
+  vel: THREE.Vector3,
+  nivelObjetivo = 0,
+): THREE.Vector3 {
+  const a = -0.5 * GRAVEDAD;
+  const b = vel.y;
+  const c = pos.y - nivelObjetivo;
+  const disc = b * b - 4 * a * c;
+
+  if (disc < 0) return new THREE.Vector3(pos.x, nivelObjetivo, pos.z);
+
+  // Tomamos la raíz positiva (tiempo futuro mayor)
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  if (t <= 0) {
+    // Balón ya bajando y en nivel objetivo, usamos posición actual
+    return new THREE.Vector3(pos.x, nivelObjetivo, pos.z);
+  }
+
+  return new THREE.Vector3(
+    pos.x + vel.x * t,
+    nivelObjetivo,
+    pos.z + vel.z * t,
+  );
+}
+
+export class ControladorNPC {
+  private readonly jugador: JugadorSimple;
+  private readonly dificultad: number; // 0.0 = fácil, 1.0 = difícil
+
+  private enfriamientoGolpe = 0;
+  private temporizadorDecision = 0;
+  private readonly intervaloDecision = 0.05; // segundos entre recalcular
+
+  private decision = { axisX: 0, axisZ: 0, jump: false, hit: false, tackle: false };
+
+  constructor(jugador: JugadorSimple, dificultad = 0.75) {
     this.jugador = jugador;
+    this.dificultad = dificultad;
   }
 
   update(
@@ -19,67 +55,92 @@ export class ControladorNPC {
     oponente: JugadorSimple,
   ): { axisX: number; axisZ: number; jump: boolean; hit: boolean; tackle: boolean } {
     this.enfriamientoGolpe = Math.max(0, this.enfriamientoGolpe - dt);
-    this.temporizadorReaccion += dt;
-    if (this.temporizadorReaccion >= this.retrasoReaccion) {
-      this.temporizadorReaccion = 0;
-      this.ultimaDecision = this.evaluate(balon, oponente);
+    this.temporizadorDecision += dt;
+
+    if (this.temporizadorDecision >= this.intervaloDecision) {
+      this.temporizadorDecision = 0;
+      this.calcularDecision(balon, oponente);
     }
-    return this.ultimaDecision;
+
+    return this.decision;
   }
 
-  private evaluate(
-    balon: Balon,
-    oponente: JugadorSimple,
-  ): { axisX: number; axisZ: number; jump: boolean; hit: boolean; tackle: boolean } {
-    const npc = this.jugador.raiz.position;
-    const posBalon = balon.posicion;
-    const velBalon = balon.velocidad;
+  private calcularDecision(balon: Balon, oponente: JugadorSimple): void {
+    const pos  = this.jugador.raiz.position;
+    const bPos = balon.posicion;
+    const bVel = balon.velocidad;
 
-    const enMiLado = posBalon.z < 0;
-    const viniendoHaciaMi = velBalon.z < -0.3 && posBalon.z < 1.5;
+    // El NPC ocupa el lado z < 0.
+    // Reaccionar en cuanto el balón se dirige hacia su lado (vel.z < 0),
+    // aunque todavía esté en el campo rival.
+    const balonEnMiLado    = bPos.z < 0;
+    const balonVieneHaciaMi = bVel.z < -0.3; // cualquier velocidad hacia z-
+    const debeActuar       = balonEnMiLado || balonVieneHaciaMi;
 
-    let axisX = 0;
-    let axisZ = 0;
-    let jump = false;
-    let hit = false;
-    let tackle = false;
+    // Punto de aterrizaje predicho a nivel del agua (y=0)
+    const aterrizaje = predecirAterrizaje(bPos, bVel, 0);
 
-    if (enMiLado || viniendoHaciaMi) {
-      const velocidad = velBalon.length();
-      const anticipacion = velocidad > 5 ? 0.6 : 0.3;
-      const tx = posBalon.x + velBalon.x * anticipacion;
-      const tz = posBalon.z + velBalon.z * anticipacion;
+    this.decision.jump   = false;
+    this.decision.hit    = false;
+    this.decision.tackle = false;
 
-      const dx = tx - npc.x;
-      const dz = tz - npc.z;
-      if (Math.abs(dx) > 0.2) axisX = dx > 0 ? 1 : -1;
-      if (Math.abs(dz) > 0.2) axisZ = dz > 0 ? 1 : -1;
+    if (debeActuar) {
+      // ── Modo ofensivo/receptivo ─────────────────────────────────────────
+      const imprecision = (1 - this.dificultad) * 1.8;
 
-      const dist = npc.distanceTo(posBalon);
-      if (dist < 2.8 && posBalon.y > 0.5 && npc.y < 0.1) jump = true;
-      if (this.enfriamientoGolpe <= 0 && dist < 2.2 && posBalon.y > -0.5 && posBalon.y < 3.0) {
-        hit = true;
-        this.enfriamientoGolpe = 0.35;
+      // Moverse al punto de aterrizaje (con algo de imprecisión según dificultad)
+      const targetX = THREE.MathUtils.clamp(
+        aterrizaje.x + (Math.random() - 0.5) * imprecision,
+        -4.5, 4.5,
+      );
+      // Siempre en el campo del NPC; al menos 0.3 lejos de la red
+      const targetZ = THREE.MathUtils.clamp(aterrizaje.z, -5.5, -0.3);
+
+      const dx = targetX - pos.x;
+      const dz = targetZ - pos.z;
+
+      // Ejes de movimiento normalizados (NPC también "corre")
+      this.decision.axisX = Math.abs(dx) > 0.2 ? Math.sign(dx) : 0;
+      this.decision.axisZ = Math.abs(dz) > 0.2 ? Math.sign(dz) : 0;
+
+      // Saltar cuando el balón está cerca en XZ y a altura media-alta
+      const dist2D = Math.hypot(bPos.x - pos.x, bPos.z - pos.z);
+      if (dist2D < 2.8 && bPos.y > 0.8) {
+        this.decision.jump = true;
+      }
+
+      // Golpear si el balón está al alcance
+      const dist3D = pos.distanceTo(bPos);
+      const alturaOk = bPos.y >= -0.5 && bPos.y <= 5.0;
+      if (this.enfriamientoGolpe <= 0 && dist3D < 3.0 && alturaOk) {
+        // A mayor dificultad, más consistente
+        if (Math.random() < this.dificultad) {
+          this.decision.hit    = true;
+          this.enfriamientoGolpe = 0.38;
+        }
+      }
+
+      // Tackle selectivo: solo si el oponente está cerca Y tiene el balón
+      if (balonEnMiLado) {
+        const distOponente      = pos.distanceTo(oponente.raiz.position);
+        const distOponenteBalon = oponente.raiz.position.distanceTo(bPos);
+        if (
+          distOponente < 3.0 &&
+          distOponenteBalon < 2.0 &&
+          this.jugador.enfriamientoTacleo <= 0 &&
+          Math.random() < 0.3 * this.dificultad
+        ) {
+          this.decision.tackle = true;
+        }
       }
     } else {
-      const dx = posBalon.x * 0.6 - npc.x;
-      const dz = -1.5 - npc.z;
-      if (Math.abs(dx) > 0.3) axisX = dx > 0 ? 1 : -1;
-      if (Math.abs(dz) > 0.3) axisZ = dz > 0 ? 1 : -1;
-
-      if (posBalon.z > -2.5 && posBalon.y > 0.8 && npc.z > -2.0 && Math.abs(posBalon.x - npc.x) < 2.0) {
-        jump = true;
-      }
+      // ── Posición defensiva: alinearse en X con el balón, mantener profundidad ──
+      const defX = THREE.MathUtils.clamp(bPos.x * 0.5, -4.0, 4.0);
+      const defZ = -2.5;
+      const dx = defX - pos.x;
+      const dz = defZ - pos.z;
+      this.decision.axisX = Math.abs(dx) > 0.4 ? Math.sign(dx) : 0;
+      this.decision.axisZ = Math.abs(dz) > 0.4 ? Math.sign(dz) : 0;
     }
-
-    if (enMiLado) {
-      const distOponenteBalon = oponente.raiz.position.distanceTo(posBalon);
-      const distNpcOponente = npc.distanceTo(oponente.raiz.position);
-      if (distOponenteBalon < 2.5 && distNpcOponente < 3.5 && this.jugador.enfriamientoTacleo <= 0) {
-        tackle = Math.random() < 0.75;
-      }
-    }
-
-    return { axisX, axisZ, jump, hit, tackle };
   }
 }

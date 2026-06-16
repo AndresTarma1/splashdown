@@ -1,7 +1,19 @@
-export const ANCHO_PISCINA = 20;
-export const ALTO_PISCINA = 6;
-export const ZONA_ANOTACION_X = 2;
-export const AGUA_Y = 0;
-export const RED_X = 0;
-export const JUGADOR_INICIO_X = -3;
-export const JUGADOR_INICIO_Y = 1.2;
+/**
+ * Shared types for main menu, Game and EscenaPiscina.
+ */
+
+/** Pool width in world units (used by WaterSurface) */
+export const ANCHO_PISCINA = 12;
+
+/** Playable characters */
+export type Personaje = "andres" | "yasser" | "esteban";
+
+/** Game modes */
+export type ModoJuego = "vs-ia" | "1v1";
+
+/** Configuration chosen in the main menu */
+export interface ConfigJuego {
+  modo: ModoJuego;
+  personajeP1: Personaje;
+  personajeP2: Personaje;
+}

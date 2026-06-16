@@ -19,119 +19,139 @@ export interface ContextoPase {
   intencion?: IntencionGolpe;
 }
 
-const GRAVEDAD = 18;
-const SEMICANCHA = 5.5;
+const GRAVEDAD     = 18;
+const SEMICANCHA   = 5.5;
 const ANCHO_CANCHA = 4.5;
+const ALTURA_RED   = 1.5 + 0.35; // CAJA_RED.max.y + radio balon
 
-/**
- * Calcula la velocidad inicial para una trayectoria parabólica precisa.
- */
-function calcularVelocidadParabolica(
+export function calcularVelocidadParabolica(
   inicio: THREE.Vector3,
   fin: THREE.Vector3,
-  alturaArco: number
+  alturaArco: number,
 ): THREE.Vector3 {
   const dx = fin.x - inicio.x;
   const dz = fin.z - inicio.z;
-  const distHorizontal = Math.sqrt(dx * dx + dz * dz);
 
-  // Altura pico relativa al punto más alto entre inicio y fin
-  const yMax = Math.max(inicio.y, fin.y) + alturaArco;
-  const h1 = Math.max(0.1, yMax - inicio.y);
-  const h2 = Math.max(0.1, yMax - fin.y);
-
-  const t1 = Math.sqrt((2 * h1) / GRAVEDAD);
-  const t2 = Math.sqrt((2 * h2) / GRAVEDAD);
+  const yMax   = Math.max(inicio.y, fin.y) + alturaArco;
+  const h1     = Math.max(0.1, yMax - inicio.y);
+  const h2     = Math.max(0.1, yMax - fin.y);
+  const t1     = Math.sqrt((2 * h1) / GRAVEDAD);
+  const t2     = Math.sqrt((2 * h2) / GRAVEDAD);
   const tTotal = t1 + t2;
 
   if (tTotal <= 0) return new THREE.Vector3(0, 5, 0);
-
-  const vx = dx / tTotal;
-  const vz = dz / tTotal;
-  const vy = GRAVEDAD * t1;
-
-  return new THREE.Vector3(vx, vy, vz);
+  return new THREE.Vector3(dx / tTotal, GRAVEDAD * t1, dz / tTotal);
 }
+
+// ---------------------------------------------------------------------------
+// Recepcion: primer toque
+// ---------------------------------------------------------------------------
 
 export function resolveRecepcion(context: ContextoPase): boolean {
   const dist = context.posicionJugador.distanceTo(context.balon.posicion);
   if (dist > context.estadisticas.rangoGolpeo) return false;
 
-  // Objetivo inteligente base: Un poco hacia arriba y hacia el centro de su propia red
   const target = new THREE.Vector3(
     context.posicionJugador.x * 0.5,
     0,
-    context.posicionJugador.z * 0.3 // Se acerca a la red (Z=0)
+    context.posicionJugador.z * 0.3,
   );
 
-  // Aplicar desplazamiento por input (Opción A: Mucha más fuerza al joystick)
   const dirInput = getAimDir(context);
-  // Aumentamos de 2.0 a 5.0 para que el jugador pueda desviar el balón casi a cualquier parte
   target.addScaledVector(dirInput, 5.0);
 
-  const vel = calcularVelocidadParabolica(context.balon.posicion, target, 4.5);
-  context.balon.velocidad.copy(vel);
+  if (context.posicionJugador.z > 0) target.z = Math.max(0.3, target.z);
+  else                                target.z = Math.min(-0.3, target.z);
+
+  context.balon.velocidad.copy(
+    calcularVelocidadParabolica(context.balon.posicion, target, 4.5),
+  );
   return true;
 }
+
+// ---------------------------------------------------------------------------
+// Colocacion: segundo toque
+// ---------------------------------------------------------------------------
 
 export function resolveColocacion(context: ContextoPase): boolean {
   const dist = context.posicionJugador.distanceTo(context.balon.posicion);
   if (dist > context.estadisticas.rangoGolpeo) return false;
 
-  // Objetivo ideal base: Punto dulce para el remate (cerca de la red)
   const target = new THREE.Vector3(
-    context.posicionJugador.x, 
-    0, 
-    context.signoAtaque * 1.5 // Cerca de la red en su lado
+    context.posicionJugador.x,
+    0,
+    context.signoAtaque * 1.5,
   );
 
   const dirInput = getAimDir(context);
-  // Aumentamos de 3.0 a 6.0 para permitir pases atrás o cambios de banda agresivos
   target.addScaledVector(dirInput, 6.0);
 
-  const vel = calcularVelocidadParabolica(context.balon.posicion, target, 5.5);
-  context.balon.velocidad.copy(vel);
+  context.balon.velocidad.copy(
+    calcularVelocidadParabolica(context.balon.posicion, target, 5.5),
+  );
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// Ataque (spike): tercer toque -- velocidad directa, no parabolica
+// ---------------------------------------------------------------------------
+
+/**
+ * El spike usa velocidad directa (no parabolica) para que se sienta potente.
+ * La bola sale rapido y casi plana hacia el campo rival; solo gana la altura
+ * minima indispensable para superar la red.
+ *
+ *   velZ  = potencia hacia el campo rival (muy alto, ~12-16 m/s)
+ *   velX  = desvio lateral segun el input (hasta ~60% de la potencia)
+ *   velY  = lo justo para superar la red
+ *
+ * Si el jugador presiona hacia atras (alejandose de la red), el balon va
+ * en esa misma direccion (hacia la propia cancha).
+ */
 export function resolveAtaque(context: ContextoPase): boolean {
   const dist = context.posicionJugador.distanceTo(context.balon.posicion);
   if (dist > context.estadisticas.rangoGolpeo) return false;
 
-  // Objetivo: Campo rival profundo
-  const target = new THREE.Vector3(0, 0, context.signoAtaque * 6.0);
-
   const dirInput = getAimDir(context);
-  if (dirInput.lengthSq() > 0.01) {
-    target.set(
-      context.posicionJugador.x + dirInput.x * 8,
-      0,
-      context.posicionJugador.z + dirInput.z * 8
-    );
+
+  // Potencia base escalada por fuerzaRemate del personaje
+  const potencia = 11 + (context.estadisticas.fuerzaRemate - 18) * 0.55;
+
+  // Componente lateral: input X en espacio mundial
+  const velX = dirInput.x * potencia * 0.6;
+
+  // Componente principal en Z.
+  // "presiona hacia atras" = ejeZ apunta en sentido contrario a signoAtaque:
+  //   P1 (sA=-1): atras = ejeZ > 0  =>  ejeZ * (-sA) > 0.15
+  //   P2 (sA=+1): atras = ejeZ < 0  =>  ejeZ * (-sA) > 0.15
+  const ejeZRaw = context.intencion?.ejeZ ?? 0;
+  const presionaAtras = ejeZRaw * (-context.signoAtaque) > 0.15;
+  let velZ: number;
+  if (presionaAtras) {
+    // El balon va hacia donde el jugador mira en Z (hacia su propia cancha)
+    velZ = ejeZRaw * potencia;
+  } else {
+    // Ataque normal hacia el campo rival, con leve variacion por profundidad
+    const profBoost = 1.0 + dirInput.z * -0.25;
+    velZ = context.signoAtaque * potencia * THREE.MathUtils.clamp(profBoost, 0.6, 1.3);
   }
 
-  // Límites de cancha
-  target.x = Math.max(-ANCHO_CANCHA, Math.min(ANCHO_CANCHA, target.x));
-  target.z = Math.max(-SEMICANCHA, Math.min(SEMICANCHA, target.z));
+  // Velocidad vertical minima para superar la red.
+  const alturaNecesaria = Math.max(0.2, ALTURA_RED - context.balon.posicion.y + 0.3);
+  const velY = Math.sqrt(2 * GRAVEDAD * alturaNecesaria);
 
-  // El remate es más directo (arco bajo) y rápido
-  const vel = calcularVelocidadParabolica(context.balon.posicion, target, 1.0);
-  vel.multiplyScalar(context.estadisticas.fuerzaRemate / 15); // Escalar según stat
-  context.balon.velocidad.copy(vel);
+  context.balon.velocidad.set(velX, velY, velZ);
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// Helper: direccion de apuntado en ESPACIO MUNDIAL
+// ---------------------------------------------------------------------------
+
 function getAimDir(context: ContextoPase): THREE.Vector3 {
   const dir = new THREE.Vector3();
-  if (!context.intencion?.direccionJugador) return dir;
-
-  const { direccionJugador: forward } = context.intencion;
-  const right = new THREE.Vector3()
-    .crossVectors(forward, new THREE.Vector3(0, 1, 0))
-    .negate()
-    .normalize();
-
-  dir.addScaledVector(forward, -context.intencion.ejeZ).addScaledVector(right, context.intencion.ejeX);
+  if (!context.intencion) return dir;
+  dir.set(context.intencion.ejeX, 0, context.intencion.ejeZ);
   if (dir.lengthSq() > 0.01) dir.normalize();
   return dir;
 }
