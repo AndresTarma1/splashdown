@@ -38,6 +38,44 @@ export function cargarModeloPiscina(
   );
 }
 
+export function cargarSol(escena: THREE.Scene): THREE.Object3D | null {
+  let solModelo: THREE.Object3D | null = null;
+  cargador.load(
+    "/assets/objects/sun.glb",
+    (gltf) => {
+      solModelo = gltf.scene;
+      solModelo.scale.set(0.2, 0.2, 0.2);
+      solModelo.position.set(14, 20, 12);
+
+      solModelo.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.castShadow = false;
+          child.receiveShadow = false;
+          child.layers.enable(1);
+          if (Array.isArray(child.material)) {
+            child.material.forEach((m) => { m.fog = false; });
+          } else {
+            child.material.fog = false;
+          }
+        }
+      });
+
+      if (gltf.animations.length > 0) {
+        const mezclador = new THREE.AnimationMixer(solModelo);
+        const accion = mezclador.clipAction(gltf.animations[0]);
+        accion.play();
+      }
+
+      escena.add(solModelo);
+    },
+    undefined,
+    (error) => {
+      console.warn("Error al cargar el sol:", error);
+    },
+  );
+  return solModelo;
+}
+
 export function cargarRedVoleibol(escena: THREE.Scene): void {
   cargador.load(
     "/assets/volleyball_net_no_texture.glb",

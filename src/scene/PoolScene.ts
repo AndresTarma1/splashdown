@@ -4,7 +4,7 @@ import { GestorEntradas } from "../InputManager";
 import { JugadorSimple } from "../entities/SimplePlayer";
 import { Balon } from "../entities/Ball";
 import { ControladorNPC } from "../entities/NpcController";
-import { cargarModeloPiscina, cargarRedVoleibol } from "./assetLoaders";
+import { cargarModeloPiscina, cargarRedVoleibol, cargarSol } from "./assetLoaders";
 import { configurarIluminacionPiscina } from "./lighting";
 import { resolverColisionRed } from "../physics/NetCollision";
 import { ControladorCamara } from "./CameraController";
@@ -15,6 +15,7 @@ import { evaluateGoal } from "../rules/ScoringRules";
 import { estadoPuntuacion, PUNTUACION_VICTORIA } from "../utilidades/GameState";
 import { createPauseOverlay } from "../ui/PauseOverlay";
 import { ConfigJuego } from "../types";
+import { AudioManager } from "../audio/AudioManager";
 
 const DURACION_MENSAJE_GOL = 2.2;
 const RETRASO_RESET_GOL    = 1.6;
@@ -31,6 +32,9 @@ export class EscenaPiscina {
   jugadorUno: JugadorSimple | null = null;
   jugadorDos: JugadorSimple | null = null;
   balon: Balon | null = null;
+  private solModelo: THREE.Object3D | null = null;
+  private solLuz: THREE.DirectionalLight | null = null;
+  private anguloSol = 0;
 
   private readonly hud: HUD;
   private readonly sistemaTacleo: SistemaTacleo;
@@ -57,6 +61,8 @@ export class EscenaPiscina {
   private timerAutoSaque = 0;
 
   private ready = false;
+  private audio: AudioManager | null = null;
+  private balonEstabaArriba = true;
 
   constructor(contenedor: HTMLElement, config: ConfigJuego) {
     this.config            = config;
@@ -73,6 +79,8 @@ export class EscenaPiscina {
     this.visualizadorTrayectoria = new TrajectoryVisualizer(this.escena);
 
     configurarIluminacionPiscina(this.escena);
+    this.solLuz = this.crearLuzSol();
+    this.solModelo = cargarSol(this.escena);
     cargarModeloPiscina(this.escena, (modelo) => { this.modeloPiscina = modelo; });
     cargarRedVoleibol(this.escena);
 
@@ -82,9 +90,11 @@ export class EscenaPiscina {
   }
 
   private async initAsync(): Promise<void> {
+    this.audio = new AudioManager(this.camara);
+    await this.audio.preload();
+
     await this.crearJugadores();
     this.balon = new Balon(this.escena);
-    // El juego siempre empieza con P1 sacando
     this.iniciarFaseServicio("P1");
     this.ready = true;
   }
@@ -128,6 +138,7 @@ export class EscenaPiscina {
     if (!jugadorServidor?.tryServir(this.balon, ejeX, ejeZ, this.camara)) return false;
 
     this.balon.desactivarModoSaque();
+    this.audio?.play("saque", 0.6);
     estadoPuntuacion.ultimoToqueDe = quienSaca;
     jugadorReceptor?.resetTouches();
     this.faseServicio   = false;
@@ -161,8 +172,17 @@ export class EscenaPiscina {
         this.controladorCamara.toggleMode();
       }
 
-      this.actualizarJugadores(dt, entrada);
-      this.actualizarBalon(dt, entrada);
+    this.actualizarJugadores(dt, entrada);
+    this.actualizarBalon(dt, entrada);
+
+    // ── Sonido de entrada del balon al agua ──
+    if (this.balon) {
+      const arriba = this.balon.posicion.y > 0;
+      if (this.balonEstabaArriba && !arriba) {
+        this.audio?.play("aguaBalon", 0.4);
+      }
+      this.balonEstabaArriba = arriba;
+    }
 
       // Solo evaluar gol cuando el balon ya esta en juego
       if (!this.faseServicio) {
@@ -171,7 +191,29 @@ export class EscenaPiscina {
     }
 
     this.controladorCamara.update(dt, this.balon?.posicion, this.jugadorUno?.raiz.position);
+    this.actualizarSol(dt);
     this.actualizarHUD();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sol / Iluminacion dinamica
+  // ---------------------------------------------------------------------------
+
+  private actualizarSol(dt: number): void {
+    if (!this.solModelo) return;
+
+    this.anguloSol += dt * 0.15;
+    const radio = 40;
+    const x = Math.cos(this.anguloSol) * radio;
+    const z = Math.sin(this.anguloSol) * radio;
+    const y = 22 + Math.sin(this.anguloSol * 0.5) * 4;
+
+    this.solModelo.position.set(x, y, z);
+
+    if (this.solLuz) {
+      this.solLuz.position.set(x, y, z);
+      this.solLuz.target.position.set(0, 0, 0);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -188,7 +230,8 @@ export class EscenaPiscina {
     if (entrada.consumeTackleP1Pressed()) {
       this.sistemaTacleo.startTackle(this.jugadorUno, ejeX1, ejeZ1, "P1", this.camara);
     }
-    this.jugadorUno.update(dt, ejeX1, ejeZ1, entrada.consumeJumpP1Pressed(), this.camara);
+    const saltoP1 = entrada.consumeJumpP1Pressed();
+    this.jugadorUno.update(dt, ejeX1, ejeZ1, saltoP1, this.camara);
 
     // --- Jugador 2 (NPC o humano) ---
     if (this.controladorNPC) {
@@ -199,7 +242,8 @@ export class EscenaPiscina {
       if (entrada.consumeTackleP2Pressed()) {
         this.sistemaTacleo.startTackle(this.jugadorDos, ejeX2, ejeZ2, "P2", this.camara);
       }
-      this.jugadorDos.update(dt, ejeX2, ejeZ2, entrada.consumeJumpP2Pressed(), this.camara);
+      const saltoP2 = entrada.consumeJumpP2Pressed();
+      this.jugadorDos.update(dt, ejeX2, ejeZ2, saltoP2, this.camara);
     }
   }
 
@@ -211,6 +255,7 @@ export class EscenaPiscina {
 
     if (dec.hit) {
       if (this.jugadorDos.tryPaseAlto(this.balon, dec.axisX, dec.axisZ)) {
+        this.audio?.play("golpe", 0.4);
         estadoPuntuacion.ultimoToqueDe = "P2";
         this.jugadorUno.resetTouches();
       }
@@ -270,7 +315,9 @@ export class EscenaPiscina {
 
     this.balon.update(dt);
     this.visualizadorTrayectoria.update(this.balon);
-    resolverColisionRed(this.balon.posicion, this.balon.velocidad, this.balon.radio);
+    if (resolverColisionRed(this.balon.posicion, this.balon.velocidad, this.balon.radio)) {
+      this.audio?.play("rebote", 0.3);
+    }
 
     this.sistemaTacleo.resolve(
       this.balon,
@@ -287,6 +334,7 @@ export class EscenaPiscina {
     if (entrada.consumePaseP1Pressed() || entrada.consumeAtaqueP1Pressed()) {
       if (this.jugadorUno.tryPaseAlto(this.balon,
             entrada.getMoveAxisP1X(), entrada.getMoveAxisP1Z())) {
+        this.audio?.play("golpe", 0.5);
         estadoPuntuacion.ultimoToqueDe = "P1";
         this.jugadorDos.resetTouches();
       }
@@ -300,6 +348,7 @@ export class EscenaPiscina {
       if (entrada.consumePaseP2Pressed() || entrada.consumeAtaqueP2Pressed()) {
         if (this.jugadorDos.tryPaseAlto(this.balon,
               entrada.getMoveAxisP2X(), entrada.getMoveAxisP2Z())) {
+          this.audio?.play("golpe", 0.5);
           estadoPuntuacion.ultimoToqueDe = "P2";
           this.jugadorUno.resetTouches();
         }
@@ -327,12 +376,16 @@ export class EscenaPiscina {
       estadoPuntuacion.p2 += resultado.puntos;
     }
 
+    this.audio?.play("silbato", 0.7);
+
     if (estadoPuntuacion.p1 >= PUNTUACION_VICTORIA) {
       estadoPuntuacion.ganador = "P1";
       this.juegoTerminado = true;
+      this.audio?.play("victoria", 0.8);
     } else if (estadoPuntuacion.p2 >= PUNTUACION_VICTORIA) {
       estadoPuntuacion.ganador = "P2";
       this.juegoTerminado = true;
+      this.audio?.play("victoria", 0.8);
     }
 
     // El ganador del punto saca el siguiente
@@ -417,7 +470,7 @@ export class EscenaPiscina {
   private crearEscena(): THREE.Scene {
     const escena = new THREE.Scene();
     escena.background = new THREE.Color(0xa9ddff);
-    escena.fog = new THREE.Fog(0xa9ddff, 24, 120);
+    escena.fog = new THREE.Fog(0xa9ddff, 50, 180);
     return escena;
   }
 
@@ -426,7 +479,7 @@ export class EscenaPiscina {
       45,
       contenedor.clientWidth / contenedor.clientHeight,
       0.1,
-      1000,
+      300,
     );
     camara.position.set(18, 8, 0);
     camara.lookAt(new THREE.Vector3(0, 1, 0));
@@ -444,6 +497,24 @@ export class EscenaPiscina {
     return renderizador;
   }
 
+  private crearLuzSol(): THREE.DirectionalLight {
+    const luz = new THREE.DirectionalLight(0xffffff, 4.4);
+    luz.position.set(14, 20, 12);
+    luz.castShadow = true;
+    luz.shadow.mapSize.width = 2048;
+    luz.shadow.mapSize.height = 2048;
+    luz.shadow.camera.left = -25;
+    luz.shadow.camera.right = 25;
+    luz.shadow.camera.top = 25;
+    luz.shadow.camera.bottom = -25;
+    luz.shadow.camera.near = 1;
+    luz.shadow.camera.far = 80;
+    luz.shadow.bias = -0.001;
+    this.escena.add(luz);
+    this.escena.add(luz.target);
+    return luz;
+  }
+
   private crearControladorCamara(): ControladorCamara {
     const controles = new OrbitControls(this.camara, this.renderizador.domElement);
     controles.target.set(0, 1, 0);
@@ -451,7 +522,7 @@ export class EscenaPiscina {
     controles.enableZoom   = true;
     controles.enablePan    = true;
     controles.update();
-    return new ControladorCamara(this.camara, controles);
+    return new ControladorCamara(this.camara, controles, this.config.modo === "1v1");
   }
 
   private onResize(contenedor: HTMLElement): void {
