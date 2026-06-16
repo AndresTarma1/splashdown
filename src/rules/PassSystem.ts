@@ -108,9 +108,9 @@ export function calcularVelocidadParabolica(
 // ---------------------------------------------------------------------------
 
 export function resolveRecepcion(context: ContextoPase): boolean {
-  const dist = context.posicionJugador.distanceTo(context.balon.posicion);
-  if (dist > context.estadisticas.rangoGolpeo) return false;
-
+  // El rango (radio horizontal + tolerancia vertical, sin importar la
+  // direccion del jugador) ya se valido en JugadorSimple.estaEnRadioGolpeo
+  // antes de llegar aqui.
   const target = new THREE.Vector3(
     context.posicionJugador.x * 0.5,
     0,
@@ -134,9 +134,6 @@ export function resolveRecepcion(context: ContextoPase): boolean {
 // ---------------------------------------------------------------------------
 
 export function resolveColocacion(context: ContextoPase): boolean {
-  const dist = context.posicionJugador.distanceTo(context.balon.posicion);
-  if (dist > context.estadisticas.rangoGolpeo) return false;
-
   const target = new THREE.Vector3(
     context.posicionJugador.x,
     0,
@@ -169,9 +166,6 @@ export function resolveColocacion(context: ContextoPase): boolean {
  * en esa misma direccion (hacia la propia cancha).
  */
 export function resolveAtaque(context: ContextoPase): boolean {
-  const dist = context.posicionJugador.distanceTo(context.balon.posicion);
-  if (dist > context.estadisticas.rangoGolpeo) return false;
-
   const dirInput = getAimDir(context);
 
   // Potencia base escalada por fuerzaRemate del personaje

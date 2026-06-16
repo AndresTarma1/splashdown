@@ -19,7 +19,6 @@ export class TrajectoryVisualizer {
   }
 
   update(balon: Balon): void {
-    // Solo mostrar si el balón tiene velocidad significativa y está en el aire
     if (balon.velocidad.lengthSq() < 5 || balon.posicion.y < 0.2) {
       this.marker.visible = false;
       return;

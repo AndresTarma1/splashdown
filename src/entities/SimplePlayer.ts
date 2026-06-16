@@ -31,10 +31,12 @@ const MAPA_ANIMACIONES: Record<AnimJugador, string[]> = {
 
 const FUNDIDO_ANIM = 0.15;
 
-/** Radio del cono (en coseno) en el que el raycast detecta el balon. ~70 grados */
-const COS_CONO_GOLPE = 0.3;
-/** Amplificador del rango de raycast respecto al rango base de golpeo */
-const FACTOR_RAYCAST = 2.0;
+/**
+ * Alcance vertical extra para golpear el balon (ademas del rango horizontal
+ * `rangoGolpeo` de cada personaje). Permite golpear balones que pasan por
+ * encima o cerca, sin importar hacia donde mire el jugador.
+ */
+const ALCANCE_VERTICAL_GOLPEO = 2.2;
 
 /** Altura sobre el agua donde se posiciona el servidor */
 const Y_BORDE = 0.5;
@@ -533,35 +535,27 @@ export class JugadorSimple {
     }
   }
 
-  private puedeAlcanzarConRaycast(balon: Balon): boolean {
-    const forward = new THREE.Vector3(0, 0, 1)
-      .applyQuaternion(this.raiz.quaternion)
-      .normalize();
+  /**
+   * Esfera de alcance alrededor del jugador: solo importa que el balon
+   * este cerca (radio horizontal `rangoGolpeo` + tolerancia vertical), sin
+   * importar hacia donde mire el jugador. Antes esto dependia de un cono
+   * de raycast frente al jugador, lo que hacia que el golpe fallara si no
+   * se estaba mirando exactamente al balon.
+   */
+  private estaEnRadioGolpeo(balon: Balon): boolean {
+    const dx = balon.posicion.x - this.raiz.position.x;
+    const dz = balon.posicion.z - this.raiz.position.z;
+    const dy = balon.posicion.y - this.raiz.position.y;
 
-    const origenRay = this.raiz.position.clone();
-    this.raycaster.set(origenRay, forward);
-
-    const alBalon = new THREE.Vector3().subVectors(balon.posicion, origenRay);
-    const dist    = alBalon.length();
-
-    if (dist > this.stats.rangoGolpeo * FACTOR_RAYCAST) return false;
-
-    const proyeccion = alBalon.dot(forward.clone().normalize());
-    if (proyeccion <= 0) return false;
-
-    const puntoCercano = origenRay.clone().addScaledVector(forward, proyeccion);
-    const distRayABalon = puntoCercano.distanceTo(balon.posicion);
-
-    return distRayABalon < (balon.radio + 0.55);
+    const distHorizontal = Math.hypot(dx, dz);
+    return (
+      distHorizontal <= this.stats.rangoGolpeo &&
+      Math.abs(dy) <= ALCANCE_VERTICAL_GOLPEO
+    );
   }
 
   tryPaseAlto(balon: Balon, ejeX = 0, ejeZ = 0): boolean {
-    const dist        = this.raiz.position.distanceTo(balon.posicion);
-    const rangoBase   = this.stats.rangoGolpeo;
-
-    const enRangoDirecto = dist <= rangoBase;
-    const enRangoRaycast = !enRangoDirecto && this.puedeAlcanzarConRaycast(balon);
-    if (!enRangoDirecto && !enRangoRaycast) return false;
+    if (!this.estaEnRadioGolpeo(balon)) return false;
 
     const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.raiz.quaternion);
     const context = {
