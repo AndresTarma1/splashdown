@@ -1,6 +1,3 @@
-/* ============================================================
-   HUD — estilo flat, cuadrado, sin degradados
-   ============================================================ */
 export const ESTILO_HUD = `
   #splashdown-hud {
     position: absolute;
@@ -11,7 +8,6 @@ export const ESTILO_HUD = `
     font-family: 'Segoe UI', system-ui, sans-serif;
   }
 
-  /* ── Marcador central ─────────────────────────────────── */
   .hud-score {
     position: absolute;
     top: 16px;
@@ -76,7 +72,6 @@ export const ESTILO_HUD = `
     padding: 2px 8px;
   }
 
-  /* ── Paneles de jugador ───────────────────────────────── */
   .hud-player-panel {
     position: absolute;
     bottom: 24px;
@@ -105,7 +100,6 @@ export const ESTILO_HUD = `
   .hud-player-name .name-p1 { color: #6ac4ff; }
   .hud-player-name .name-p2 { color: #ff8a8a; }
 
-  /* Stamina */
   .hud-stamina-wrap {
     width: 100%;
     height: 6px;
@@ -122,7 +116,6 @@ export const ESTILO_HUD = `
   .hud-stamina-fill.p2     { background: linear-gradient(90deg, #ff5555, #ff8a8a); }
   .hud-stamina-fill.low    { background: linear-gradient(90deg, #ff8800, #ffbb33); }
 
-  /* Touch counter */
   .hud-touch-dots {
     display: flex;
     gap: 5px;
@@ -146,7 +139,6 @@ export const ESTILO_HUD = `
     text-transform: uppercase;
   }
 
-  /* ── Mensaje de gol ───────────────────────────────────── */
   .hud-goal-overlay {
     position: absolute;
     top: 50%;
@@ -177,7 +169,6 @@ export const ESTILO_HUD = `
     text-transform: uppercase;
   }
 
-  /* ── Pantalla de ganador ──────────────────────────────── */
   .hud-winner-overlay {
     position: absolute;
     top: 0; left: 0; right: 0; bottom: 0;
@@ -230,7 +221,6 @@ export const ESTILO_HUD = `
     border-color: rgba(255,255,255,0.25);
   }
 
-  /* ── Minimapa ─────────────────────────────────────────── */
   .hud-minimap {
     position: absolute;
     top: 16px;

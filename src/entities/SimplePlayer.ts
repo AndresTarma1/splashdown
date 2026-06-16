@@ -31,35 +31,20 @@ const MAPA_ANIMACIONES: Record<AnimJugador, string[]> = {
 
 const FUNDIDO_ANIM = 0.15;
 
-/**
- * Alcance vertical extra para golpear el balon (ademas del rango horizontal
- * `rangoGolpeo` de cada personaje). Permite golpear balones que pasan por
- * encima o cerca, sin importar hacia donde mire el jugador.
- */
 const ALCANCE_VERTICAL_GOLPEO = 2.2;
 
-/** Altura sobre el agua donde se posiciona el servidor */
 const Y_BORDE = 0.5;
-/** Velocidad de carrera al regresar al agua */
 const VELOCIDAD_REGRESO = 9;
-/** Altura del balon sobre la mano del servidor */
 const OFFSET_Y_BALON_SAQUE = 1.8;
-/** Cuanto se aleja el servidor del agua para sacar desde el area seca de la piscina */
 const OFFSET_BORDE_DECK = 0.8;
-/** Altura maxima (sobre el agua) considerada "deck" / piso seco transitable */
 const ALTURA_MAX_DECK = 0.8;
-/** Altura del arco parabolico del saque (garantiza pasar la red con margen) */
 const ALTURA_ARCO_SAQUE = 5.0;
 
-/** Duracion del impulso especial de Yasser (velocidad/salto/pase potenciados) */
 const DURACION_BUFF_YASSER = 4.0;
-/** Tiempo de espera antes de poder volver a usar el impulso de Yasser */
 const ENFRIAMIENTO_BUFF_YASSER = 14.0;
-/** Multiplicadores aplicados a las estadisticas durante el impulso de Yasser */
 const BUFF_YASSER_VELOCIDAD = 1.35;
 const BUFF_YASSER_SALTO = 1.3;
 const BUFF_YASSER_PASE = 1.3;
-/** Tinte dorado de retroalimentacion visual durante el impulso de Yasser */
 const COLOR_BUFF_YASSER = 0xffd700;
 
 export class JugadorSimple {
@@ -77,7 +62,6 @@ export class JugadorSimple {
   private accionActual: THREE.AnimationAction | null = null;
   private animActual: AnimJugador | null = null;
 
-  // Esteban glasses special
   private gafas: VisualesGafas | null = null;
   private gafasActivas = false;
   private mezcladorGafas: THREE.AnimationMixer | null = null;
@@ -104,13 +88,10 @@ export class JugadorSimple {
   temporizadorSalto = 0;
   direccionDashTacleo = new THREE.Vector3();
 
-  /** True mientras el jugador esta en la fase aerea de un salto. */
   private estaEnSalto = false;
 
-  /** Estado del saque: ninguno | en_borde | regresando */
   private estadoServicio: EstadoServicio = "ninguno";
 
-  /** Raycast reutilizable para deteccion de golpes. */
   private readonly raycaster = new THREE.Raycaster();
 
   private constructor(
@@ -168,9 +149,7 @@ export class JugadorSimple {
     return this.estadoServicio === "regresando";
   }
 
-  /** Coloca al jugador en el borde de la piscina listo para sacar. */
   iniciarPosicionSaque(): void {
-    // Z exterior a la cancha (mas alla de inicioZ, en la misma direccion)
     const bordeZ = this.inicioZ > 0
       ? limitesActuales.maxZ + OFFSET_BORDE_DECK
       : limitesActuales.minZ - OFFSET_BORDE_DECK;
@@ -179,11 +158,9 @@ export class JugadorSimple {
     this.velocidadVertical = 0;
     this.estaEnSalto = false;
     this.estadoServicio = "en_borde";
-    // Orientar hacia la red
     this.raiz.rotation.y = this.inicioZ > 0 ? Math.PI : 0;
   }
 
-  
   posicionBalonSaque(): THREE.Vector3 {
     return new THREE.Vector3(
       this.raiz.position.x,
@@ -264,30 +241,16 @@ export class JugadorSimple {
     this.temporizadorEspecial = 4.5;
   }
 
-  /**
-   * Impulso especial de Yasser: durante unos segundos se mueve, salta y
-   * golpea con mas fuerza. No usa `temporizadorEspecial` (eso bloquearia
-   * las animaciones normales de correr/saltar) ni muta `this.stats`
-   * (que es una referencia compartida); en su lugar usa un temporizador
-   * propio y `statsEfectivas()` calcula las estadisticas potenciadas al
-   * vuelo.
-   */
   private activarBuffYasser(): void {
     if (this.enfriamientoEspecialYasser > 0) return;
     this.temporizadorBuffEspecial = DURACION_BUFF_YASSER;
     this.enfriamientoEspecialYasser = ENFRIAMIENTO_BUFF_YASSER;
   }
 
-  /** True mientras el impulso especial de Yasser esta activo. */
   get buffEspecialActivo(): boolean {
     return this.temporizadorBuffEspecial > 0;
   }
 
-  /**
-   * Estadisticas a usar para fisica/golpes este frame: las base, o una
-   * copia (sin mutar `this.stats`) con velocidad/salto/pase potenciados
-   * mientras el impulso de Yasser este activo.
-   */
   private statsEfectivas(): EstadisticasPersonaje {
     if (this.temporizadorBuffEspecial <= 0) return this.stats;
     return {
@@ -415,7 +378,7 @@ export class JugadorSimple {
     if (this.estaEnSalto && this.velocidadVertical <= 0 && this.raiz.position.y <= ALTURA_MAX_DECK) {
       this.estaEnSalto = false;
     }
-    
+
     const puedeMoverseHorizontal =
       !this.estaEnSalto && (estaBajoAgua || this.isOnPoolFloor() || this.isOnPoolDeck());
 
@@ -464,7 +427,6 @@ export class JugadorSimple {
           this.raiz.rotation.y = Math.atan2(dirMovimiento.x, dirMovimiento.z);
         }
       } else {
-        // Sin camara (caso del NPC): ejeX/ejeZ son deltas de mundo directos.
         this.raiz.position.x += ejeX * velocidadActual * dt;
         this.raiz.position.z += ejeZ * velocidadActual * dt;
         if (ejeX !== 0 || ejeZ !== 0) {
@@ -508,7 +470,6 @@ export class JugadorSimple {
       } else {
         this.reproducirAnimacion("idle");
       }
-      // Siempre mirar hacia la red
       this.raiz.rotation.y = this.inicioZ > 0 ? Math.PI : 0;
       return;
     }
@@ -535,13 +496,6 @@ export class JugadorSimple {
     }
   }
 
-  /**
-   * Esfera de alcance alrededor del jugador: solo importa que el balon
-   * este cerca (radio horizontal `rangoGolpeo` + tolerancia vertical), sin
-   * importar hacia donde mire el jugador. Antes esto dependia de un cono
-   * de raycast frente al jugador, lo que hacia que el golpe fallara si no
-   * se estaba mirando exactamente al balon.
-   */
   private estaEnRadioGolpeo(balon: Balon): boolean {
     const dx = balon.posicion.x - this.raiz.position.x;
     const dz = balon.posicion.z - this.raiz.position.z;
@@ -579,16 +533,6 @@ export class JugadorSimple {
     return true;
   }
 
-  /**
-   * Ejecuta el saque: el jugador se queda quieto y lanza el balon en
-   * parabola hacia un punto calculado con raycasting dentro del area
-   * RIVAL (nunca la propia). La direccion de apuntado (recto, derecha,
-   * abajo-a-la-derecha, etc.) se interpreta en espacio de camara, igual
-   * que el movimiento normal, para que funcione tanto en la camara
-   * football (2.5D) como en tercera persona.
-   * Solo usable durante la fase "en_borde". Tras el saque, inicia el
-   * regreso automatico al agua.
-   */
   tryServir(
     balon: Balon,
     ejeX = 0,
@@ -598,7 +542,6 @@ export class JugadorSimple {
     if (this.estadoServicio !== "en_borde") return false;
 
     const dist = this.raiz.position.distanceTo(balon.posicion);
-    // Rango ampliado para el saque (el balon esta sobre la cabeza)
     if (dist > this.stats.rangoGolpeo + 0.8) return false;
 
     const destino = this.calcularDestinoSaque(ejeX, ejeZ, camara);
@@ -612,20 +555,6 @@ export class JugadorSimple {
     return true;
   }
 
-  /**
-   * Calcula el punto de la cancha rival al que apunta el saque.
-   *
-   * 1. El input (ejeX/ejeZ) se transforma a espacio mundial usando la
-   *    camara activa (mismo patron que el movimiento: adelante/derecha),
-   *    para que "derecha" o "abajo a la derecha" apunten a donde se ve
-   *    en pantalla, sea camara football (2.5D) o tercera persona.
-   * 2. Se fuerza a que la componente hacia la red siempre vaya al area
-   *    rival (un saque nunca puede ir hacia la propia cancha).
-   * 3. Se lanza un raycast horizontal desde el servidor en esa direccion
-   *    contra el plano del fondo de la cancha rival: el punto de
-   *    interseccion es el destino del saque, garantizando que SIEMPRE
-   *    cae dentro del area enemiga.
-   */
   private calcularDestinoSaque(
     ejeX: number,
     ejeZ: number,
@@ -718,7 +647,6 @@ export class JugadorSimple {
     this.estaEnSalto       = false;
     this.estadoServicio    = "ninguno";
   }
-
 
   get faseToque(): FaseToque {
     if (this.contadorToques === 0) return "idle";

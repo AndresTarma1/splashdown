@@ -79,11 +79,7 @@ export class HUD {
     this.actualizarMinimapa(estado);
   }
 
-  /** Minimapa sencillo: vista cenital (X,Z) de toda la zona transitable. */
   private actualizarMinimapa(estado: EstadoHUD): void {
-    // El rectangulo de la cancha (area de agua) se redibuja cada frame
-    // relativo al area total del deck: es un costo minimo y evita quedarse
-    // con los limites de fallback si el modelo aun no habia cargado.
     const left   = this.normalizar(limitesActuales.minX, limitesDeck.minX, limitesDeck.maxX) * 100;
     const right  = this.normalizar(limitesActuales.maxX, limitesDeck.minX, limitesDeck.maxX) * 100;
     const top    = this.normalizar(limitesActuales.minZ, limitesDeck.minZ, limitesDeck.maxZ) * 100;

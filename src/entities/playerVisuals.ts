@@ -58,7 +58,6 @@ export function cargarVisualesJugador(personaje: IdPersonaje): Promise<VisualesJ
   });
 }
 
-
 export interface VisualesGafas {
   animacion: THREE.AnimationClip;
   modelo: THREE.Group;

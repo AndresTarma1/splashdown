@@ -53,11 +53,6 @@ export function updateBoundsFromWater(modeloPiscina: THREE.Group): void {
   });
 }
 
-/**
- * Calcula los limites del deck de piedra ("Stone Tiles") a partir del mesh
- * real del modelo, para que el jugador pueda correr por toda esa zona seca
- * (no solo un pequeno margen alrededor del agua como antes).
- */
 export function updateDeckBoundsFromStoneTiles(modeloPiscina: THREE.Group): void {
   let mallaDeck: THREE.Mesh | null = null;
 

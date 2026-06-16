@@ -1,10 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { ConfigJuego, ModoJuego, Personaje } from "../types";
-
-// ---------------------------------------------------------------------------
-// Character data
-// ---------------------------------------------------------------------------
+import { ESTADISTICAS_PERSONAJE } from "../entities/CharacterTypes";
 
 const RUTAS_PERSONAJE: Record<Personaje, string> = {
   andres:  "/assets/persons/Andres.glb",
@@ -20,33 +17,49 @@ interface InfoPersonaje {
   stats: { VEL: number; POT: number; RES: number; SAL: number };
 }
 
+const IDS_PERSONAJE: Personaje[] = ["andres", "yasser", "esteban"];
+
+function escalarStat(valor: number, valores: number[]): number {
+  const min = Math.min(...valores);
+  const max = Math.max(...valores);
+  if (max <= min) return 5;
+  return Math.round(1 + ((valor - min) / (max - min)) * 9);
+}
+
+function derivarStatsVisuales(id: Personaje): InfoPersonaje["stats"] {
+  const todas = IDS_PERSONAJE.map((i) => ESTADISTICAS_PERSONAJE[i]);
+  const propias = ESTADISTICAS_PERSONAJE[id];
+  return {
+    VEL: escalarStat(propias.velocidadMovimiento, todas.map((s) => s.velocidadMovimiento)),
+    POT: escalarStat(propias.fuerzaRemate, todas.map((s) => s.fuerzaRemate)),
+    RES: escalarStat(propias.staminaMaxima, todas.map((s) => s.staminaMaxima)),
+    SAL: escalarStat(propias.fuerzaSalto, todas.map((s) => s.fuerzaSalto)),
+  };
+}
+
 const PERSONAJES: InfoPersonaje[] = [
   {
     id: "andres",
     nombre: "ANDRES",
     tagline: "Velocista",
     color: "#4af",
-    stats: { VEL: 10, POT: 5, RES: 4, SAL: 10 },
+    stats: derivarStatsVisuales("andres"),
   },
   {
     id: "yasser",
     nombre: "YASSER",
     tagline: "Poderoso",
     color: "#f64",
-    stats: { VEL: 3, POT: 10, RES: 10, SAL: 3 },
+    stats: derivarStatsVisuales("yasser"),
   },
   {
     id: "esteban",
     nombre: "ESTEBAN",
     tagline: "Preciso",
     color: "#4d8",
-    stats: { VEL: 6, POT: 7, RES: 7, SAL: 6 },
+    stats: derivarStatsVisuales("esteban"),
   },
 ];
-
-// ---------------------------------------------------------------------------
-// Mini 3D preview
-// ---------------------------------------------------------------------------
 
 function iniciarPrevia3D(canvas: HTMLCanvasElement, personaje: Personaje): void {
   const w = canvas.width;
@@ -74,14 +87,12 @@ function iniciarPrevia3D(canvas: HTMLCanvasElement, personaje: Personaje): void 
     (glb) => {
       const model = glb.scene;
 
-      // Center and ground model
       const box = new THREE.Box3().setFromObject(model);
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
       model.position.sub(center);
       model.position.y += size.y / 2;
 
-      // Scale so it fits nicely in the canvas
       const scale = 1.8 / Math.max(size.x, size.y, size.z);
       model.scale.setScalar(scale);
 
@@ -113,10 +124,6 @@ function iniciarPrevia3D(canvas: HTMLCanvasElement, personaje: Personaje): void 
   );
 }
 
-// ---------------------------------------------------------------------------
-// CSS
-// ---------------------------------------------------------------------------
-
 const CSS = `
   #main-menu {
     position: fixed; inset: 0;
@@ -147,7 +154,6 @@ const CSS = `
     margin-top: -18px;
   }
 
-  /* Mode selector */
   #main-menu .mode-row {
     display: flex; gap: 0;
     border: 2px solid #333;
@@ -168,7 +174,6 @@ const CSS = `
   #main-menu .mode-btn:hover  { color: #ccc; background: #1a1a1a; }
   #main-menu .mode-btn.selected { background: #eee; color: #000; }
 
-  /* Players row */
   #main-menu .players-row {
     display: flex; gap: 32px; flex-wrap: wrap; justify-content: center;
   }
@@ -183,7 +188,6 @@ const CSS = `
     display: flex; gap: 10px;
   }
 
-  /* Character card */
   #main-menu .char-card {
     width: 130px;
     border: 2px solid #2a2a2a;
@@ -197,7 +201,6 @@ const CSS = `
   #main-menu .char-card:hover  { border-color: #555; }
   #main-menu .char-card.selected { border-color: var(--char-color, #eee); }
 
-  /* 3D canvas area */
   #main-menu .char-preview {
     width: 100%;
     aspect-ratio: 4 / 5;
@@ -212,7 +215,6 @@ const CSS = `
     display: block;
   }
 
-  /* Name / tagline */
   #main-menu .char-info {
     padding: 8px 8px 4px;
     border-bottom: 1px solid #1a1a1a;
@@ -227,7 +229,6 @@ const CSS = `
     letter-spacing: 1px; margin-top: 2px;
   }
 
-  /* Stats */
   #main-menu .char-stats {
     padding: 6px 10px 10px;
     display: flex; flex-direction: column; gap: 4px;
@@ -243,7 +244,6 @@ const CSS = `
   #main-menu .stat-fill  { height: 100%; background: var(--char-color, #eee); opacity: 0.85; }
   #main-menu .stat-val   { font-size: 0.58rem; color: #444; width: 14px; text-align: right; }
 
-  /* Start button */
   #main-menu .start-btn {
     padding: 12px 48px;
     border: 2px solid #eee;
@@ -258,15 +258,10 @@ const CSS = `
   }
   #main-menu .start-btn:hover { background: #000; color: #eee; }
 
-  /* Gamepad focus */
   #main-menu .mode-btn.focused  { background: #333; color: #fff; outline: 2px solid #fff; outline-offset: -2px; }
   #main-menu .char-card.focused { border-color: #fff; box-shadow: 0 0 12px rgba(255,255,255,0.25); }
   #main-menu .start-btn.focused { background: #fff; color: #000; box-shadow: 0 0 16px rgba(255,255,255,0.3); }
 `;
-
-// ---------------------------------------------------------------------------
-// Card builder
-// ---------------------------------------------------------------------------
 
 function crearTarjeta(
   info: InfoPersonaje,
@@ -276,7 +271,6 @@ function crearTarjeta(
   card.style.setProperty("--char-color", info.color);
   card.dataset["id"] = info.id;
 
-  // 3D preview
   const preview = document.createElement("div");
   preview.className = "char-preview";
   const canvas = document.createElement("canvas");
@@ -285,7 +279,6 @@ function crearTarjeta(
   preview.appendChild(canvas);
   card.appendChild(preview);
 
-  // Name + tagline
   const infoDiv = document.createElement("div");
   infoDiv.className = "char-info";
   infoDiv.innerHTML = `
@@ -294,7 +287,6 @@ function crearTarjeta(
   `;
   card.appendChild(infoDiv);
 
-  // Stats
   const statsDiv = document.createElement("div");
   statsDiv.className = "char-stats";
   const keys = Object.keys(info.stats) as (keyof typeof info.stats)[];
@@ -313,10 +305,6 @@ function crearTarjeta(
   return { card, canvas };
 }
 
-// ---------------------------------------------------------------------------
-// Main class
-// ---------------------------------------------------------------------------
-
 export class MenuPrincipal {
   private contenedor: HTMLDivElement;
   private modoSeleccionado: ModoJuego = "vs-ia";
@@ -325,7 +313,6 @@ export class MenuPrincipal {
   private readonly onStart: (config: ConfigJuego) => void;
   private seccionP2: HTMLDivElement | null = null;
 
-  // Gamepad navigation
   private indiceFoco = 0;
   private elementosFoco: HTMLElement[] = [];
   private prevBotones = new Map<number, boolean>();
@@ -349,8 +336,6 @@ export class MenuPrincipal {
     if (this.loopNav !== null) cancelAnimationFrame(this.loopNav);
     this.contenedor.remove();
   }
-
-  // ---------------------------------------------------------------------------
 
   private construirDOM(): HTMLDivElement {
     const root = document.createElement("div");
@@ -434,7 +419,6 @@ export class MenuPrincipal {
       });
 
       grid.appendChild(card);
-      // Start 3D render after element is in DOM
       requestAnimationFrame(() => iniciarPrevia3D(canvas, info.id));
     });
 
@@ -458,10 +442,6 @@ export class MenuPrincipal {
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Gamepad navigation
-  // ---------------------------------------------------------------------------
-
   private iniciarNavegacionMando(): void {
     this.recolectarElementosFoco();
     this.actualizarFocoVisual();
@@ -476,24 +456,20 @@ export class MenuPrincipal {
   private recolectarElementosFoco(): void {
     this.elementosFoco = [];
 
-    // Mode buttons
     this.contenedor.querySelectorAll<HTMLElement>(".mode-btn").forEach((btn) => {
       this.elementosFoco.push(btn);
     });
 
-    // P1 characters
     const secP1 = this.contenedor.querySelectorAll<HTMLElement>(".player-section")[0];
     secP1?.querySelectorAll<HTMLElement>(".char-card").forEach((card) => {
       this.elementosFoco.push(card);
     });
 
-    // P2 characters
     const secP2 = this.contenedor.querySelectorAll<HTMLElement>(".player-section")[1];
     secP2?.querySelectorAll<HTMLElement>(".char-card").forEach((card) => {
       this.elementosFoco.push(card);
     });
 
-    // Start button
     const btnJugar = this.contenedor.querySelector<HTMLElement>(".start-btn");
     if (btnJugar) this.elementosFoco.push(btnJugar);
   }
@@ -510,13 +486,11 @@ export class MenuPrincipal {
     const ejeX = Math.abs(mando.axes[0] ?? 0) < deadzone ? 0 : (mando.axes[0] ?? 0);
     const ejeY = Math.abs(mando.axes[1] ?? 0) < deadzone ? 0 : (mando.axes[1] ?? 0);
 
-    // D-pad
     const dRight = Boolean(mando.buttons[15]?.pressed);
     const dLeft  = Boolean(mando.buttons[14]?.pressed);
     const dUp    = Boolean(mando.buttons[12]?.pressed);
     const dDown  = Boolean(mando.buttons[13]?.pressed);
 
-    // Movement from stick or d-pad
     let dx = 0;
     let dy = 0;
     if (ejeX > deadzone || dRight) dx = 1;
@@ -524,7 +498,6 @@ export class MenuPrincipal {
     if (ejeY > deadzone || dDown) dy = 1;
     else if (ejeY < -deadzone || dUp) dy = -1;
 
-    // Edge detection for d-pad (prevents fast repeat)
     const prevDRight = this.prevEjes.get(15) ?? false;
     const prevDLeft  = this.prevEjes.get(14) ?? false;
     const prevDUp    = this.prevEjes.get(12) ?? false;
@@ -544,7 +517,6 @@ export class MenuPrincipal {
       this.moverFoco(moveX, moveY);
     }
 
-    // A button (0) = confirm
     const aPressed = Boolean(mando.buttons[0]?.pressed);
     const prevA = this.prevBotones.get(0) ?? false;
     this.prevBotones.set(0, aPressed);
@@ -565,12 +537,10 @@ export class MenuPrincipal {
   private moverFoco(dx: number, dy: number): void {
     if (this.elementosFoco.length === 0) return;
 
-    // Find current row and column based on element positions
     const el = this.elementosFoco[this.indiceFoco];
     const rect = el.getBoundingClientRect();
 
     if (dy !== 0) {
-      // Find element in adjacent row
       const currentCenterY = rect.top + rect.height / 2;
       const currentCenterX = rect.left + rect.width / 2;
       let bestIdx = -1;
@@ -597,7 +567,6 @@ export class MenuPrincipal {
         this.actualizarFocoVisual();
       }
     } else if (dx !== 0) {
-      // Find next/prev in same row (same parent)
       const parent = el.parentElement;
       if (parent) {
         const siblings = Array.from(parent.querySelectorAll<HTMLElement>(
@@ -620,7 +589,6 @@ export class MenuPrincipal {
     this.elementosFoco.forEach((el, i) => {
       el.classList.toggle("focused", i === this.indiceFoco);
     });
-    // Scroll into view
     this.elementosFoco[this.indiceFoco]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 

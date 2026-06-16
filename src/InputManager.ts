@@ -13,11 +13,9 @@ export class GestorEntradas {
   private pausaPresionado = false;
   private alternarCamaraPresionado = false;
 
-  // Gamepad previous frame state
   private prevBotonesP1 = new Map<number, boolean>();
   private prevBotonesP2 = new Map<number, boolean>();
 
-  // Gamepad accumulated axes (reset each frame)
   private gamepadEjeP1X = 0;
   private gamepadEjeP1Z = 0;
   private gamepadEjeP2X = 0;
@@ -143,7 +141,6 @@ export class GestorEntradas {
   update(): void {
     const [mando1, mando2] = this.getGamepads();
 
-    // ── Mando P1 ───────────────────────────────────────────────────────────
     if (mando1) {
       this.actualizarMando(mando1, true);
     } else {
@@ -151,7 +148,6 @@ export class GestorEntradas {
       this.gamepadEjeP1Z = 0;
     }
 
-    // ── Mando P2 ───────────────────────────────────────────────────────────
     if (mando2) {
       this.actualizarMando(mando2, false);
     } else {
@@ -200,7 +196,6 @@ export class GestorEntradas {
       if (pulso(4)) this.tacleoP2Presionado = true;
     }
 
-    // Pausa desde cualquier mando
     if (pulso(9)) this.pausaPresionado = true;
   }
 

@@ -12,7 +12,6 @@ export function updateTouchDots(
   etiqueta: HTMLSpanElement,
   fase: string,
 ): void {
-  // Clampar a [0, 3] para que CLASE_TOQUE_POR_CONTEO nunca devuelva undefined/"".
   const conteoSeguro = Math.max(0, Math.min(conteo, 3));
   puntos.forEach((punto, indice) => {
     punto.className = "hud-touch-dot";

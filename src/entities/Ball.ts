@@ -15,11 +15,9 @@ export class Balon {
   private nivelAgua: number = 0.0;
   private factorGiro: number = 3;
 
-  /** Cuando true, la fisica esta congelada (fase de saque). */
   modoSaque = true;
 
   constructor(escena: THREE.Scene) {
-    // Posicion inicial oculta; se sobreescribe en iniciarFaseServicio
     this.posicion = new THREE.Vector3(0, -20, 0);
     this.velocidad = new THREE.Vector3(0, 0, 0);
 
@@ -41,11 +39,6 @@ export class Balon {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Modo saque: balon congelado en una posicion
-  // ---------------------------------------------------------------------------
-
-  /** Congela el balon en la posicion dada (para fase de saque). */
   activarModoSaque(posicion: THREE.Vector3): void {
     this.posicion.copy(posicion);
     this.velocidad.set(0, 0, 0);
@@ -53,27 +46,19 @@ export class Balon {
     if (this.modelo) this.modelo.position.copy(this.posicion);
   }
 
-  /** Activa la fisica normal (tras ejecutar el saque). */
   desactivarModoSaque(): void {
     this.modoSaque = false;
   }
 
-  // ---------------------------------------------------------------------------
-  // Update
-  // ---------------------------------------------------------------------------
-
   update(dt: number): void {
     if (dt > 0.1) dt = 0.1;
 
-    // Siempre sincronizar el modelo con la posicion logica
     if (this.modelo) {
       this.modelo.position.copy(this.posicion);
     }
 
-    // Sin fisica en modo saque
     if (this.modoSaque) return;
 
-    // Giro visual segun velocidad
     if (this.modelo) {
       this.modelo.rotation.x += this.velocidad.z * dt * this.factorGiro;
       this.modelo.rotation.z += this.velocidad.x * dt * this.factorGiro;
@@ -126,11 +111,6 @@ export class Balon {
     this.velocidad.copy(dir.multiplyScalar(fuerza));
   }
 
-  /**
-   * Reinicia el balon en modo saque.
-   * Si se pasa posicionServidor, el balon aparece sobre el servidor;
-   * de lo contrario usa una posicion por defecto.
-   */
   reset(posicionServidor?: THREE.Vector3): void {
     const pos = posicionServidor
       ? new THREE.Vector3(posicionServidor.x, posicionServidor.y + 1.8, posicionServidor.z)

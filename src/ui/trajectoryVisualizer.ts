@@ -30,7 +30,6 @@ export class TrajectoryVisualizer {
       this.marker.position.y = 0.05;
       this.marker.visible = true;
       
-      // Escalar según la altura para dar sensación de profundidad
       const scale = Math.max(0.5, 1 + balon.posicion.y * 0.1);
       this.marker.scale.set(scale, scale, 1);
     } else {

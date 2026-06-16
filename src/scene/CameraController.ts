@@ -3,21 +3,16 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 export type ModoCamara = "football" | "3rd Person";
 
-/** Posicion de la camara de football (lado, altura, offset lateral). */
 const FOOTBALL_POS   = new THREE.Vector3(18, 8, 0);
-/** Target fijo en modo football. */
 const FOOTBALL_TARGET = new THREE.Vector3(0, 1, 0);
-/** Velocidad de lerp del Z de camara en football (sigue el lado del balon). */
 const LERP_CAMARA = 2.0;
 
 export class ControladorCamara {
   modo: ModoCamara = "football";
   private readonly es1v1: boolean;
 
-  /** Lado actual (z-offset) de la camara para seguir el balon. */
   private ladoCamara = 0;
 
-  /** True el primer frame tras cambiar de modo, para hacer snap de posicion. */
   private acabaDeCambiarModo = false;
   private modoAnterior: ModoCamara = "football";
 
@@ -52,8 +47,6 @@ export class ControladorCamara {
       return;
     }
 
-    // ── Modo football ──────────────────────────────────────────────────────
-
     if (this.acabaDeCambiarModo && this.modoAnterior === "3rd Person") {
       this.camera.position.copy(FOOTBALL_POS);
       this.camera.position.z = this.ladoCamara * 2;
@@ -76,8 +69,6 @@ export class ControladorCamara {
 
     this.camera.lookAt(FOOTBALL_TARGET);
   }
-
-  // ---------------------------------------------------------------------------
 
   private actualizarTerceraPersoa(posicionJugador?: THREE.Vector3): void {
     if (!posicionJugador) return;

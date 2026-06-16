@@ -52,11 +52,8 @@ export class EscenaPiscina {
   private estabaP1Tacleando = false;
   private estabaP2Tacleando = false;
 
-  /** Quien saca el siguiente punto */
   private servidorActual: "P1" | "P2" = "P1";
-  /** True mientras el saque no ha sido ejecutado */
   private faseServicio = false;
-  /** Cuenta regresiva para auto-saque del NPC */
   private timerAutoSaque = 0;
 
   private ready = false;
@@ -102,14 +99,6 @@ export class EscenaPiscina {
     this.ready = true;
   }
 
-  // ---------------------------------------------------------------------------
-  // Sistema de saque
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Inicia la fase de saque: posiciona al servidor en el borde,
-   * congela el balon sobre el y activa el timer de auto-saque para NPC.
-   */
   private iniciarFaseServicio(servidor: "P1" | "P2"): void {
     this.servidorActual = servidor;
     this.faseServicio   = true;
@@ -120,16 +109,11 @@ export class EscenaPiscina {
 
     jugadorServidor?.iniciarPosicionSaque();
 
-    // Colocar balon sobre el servidor
     const posBalonSaque = jugadorServidor?.posicionBalonSaque()
       ?? new THREE.Vector3(0, 2.3, 5);
     this.balon?.activarModoSaque(posBalonSaque);
   }
 
-  /**
-   * Ejecuta el saque del jugador indicado.
-   * Lanza el balon, lo desancla de la fisica y termina la fase de saque.
-   */
   private realizarSaque(quienSaca: "P1" | "P2", ejeX: number, ejeZ: number): boolean {
     if (!this.faseServicio || !this.balon) return false;
 
@@ -148,10 +132,6 @@ export class EscenaPiscina {
     this.timerAutoSaque = 0;
     return true;
   }
-
-  // ---------------------------------------------------------------------------
-  // Bucle principal
-  // ---------------------------------------------------------------------------
 
   update(dt: number, entrada: GestorEntradas): void {
     if (!this.ready) return;
@@ -178,7 +158,6 @@ export class EscenaPiscina {
       this.actualizarJugadores(dt, entrada);
       this.actualizarBalon(dt, entrada);
 
-      // ── Sonido de entrada del balon al agua ──
       if (this.balon) {
         const arriba = this.balon.posicion.y > 0;
         if (this.balonEstabaArriba && !arriba) {
@@ -187,7 +166,6 @@ export class EscenaPiscina {
         this.balonEstabaArriba = arriba;
       }
 
-      // Solo evaluar gol cuando el balon ya esta en juego
       if (!this.faseServicio) {
         this.evaluarGol();
       }
@@ -197,10 +175,6 @@ export class EscenaPiscina {
     this.actualizarSol(dt);
     this.actualizarHUD();
   }
-
-  // ---------------------------------------------------------------------------
-  // Sol / Iluminacion dinamica
-  // ---------------------------------------------------------------------------
 
   private actualizarSol(dt: number): void {
     if (!this.solModelo) return;
@@ -219,14 +193,9 @@ export class EscenaPiscina {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Jugadores
-  // ---------------------------------------------------------------------------
-
   private actualizarJugadores(dt: number, entrada: GestorEntradas): void {
     if (!this.jugadorUno || !this.jugadorDos || !this.balon) return;
 
-    // --- Jugador 1 ---
     const ejeX1 = entrada.getMoveAxisP1X();
     const ejeZ1 = entrada.getMoveAxisP1Z();
 
@@ -236,7 +205,6 @@ export class EscenaPiscina {
     const saltoP1 = entrada.consumeJumpP1Pressed();
     this.jugadorUno.update(dt, ejeX1, ejeZ1, saltoP1, this.camara);
 
-    // --- Jugador 2 (NPC o humano) ---
     if (this.controladorNPC) {
       this.actualizarNPC(dt);
     } else {
@@ -272,16 +240,10 @@ export class EscenaPiscina {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Balon
-  // ---------------------------------------------------------------------------
-
   private actualizarBalon(dt: number, entrada: GestorEntradas): void {
     if (!this.balon || !this.jugadorUno || !this.jugadorDos) return;
 
-    // ── Fase de saque ─────────────────────────────────────────────────────────
     if (this.faseServicio) {
-      // Sincronizar posicion X del balon con el servidor (se puede desplazar lateral)
       const jugServidor =
         this.servidorActual === "P1" ? this.jugadorUno : this.jugadorDos;
       if (jugServidor && this.balon.modoSaque) {
@@ -289,21 +251,18 @@ export class EscenaPiscina {
         this.balon.activarModoSaque(posBalonSaque);
       }
 
-      // P1 humano saca
       if (this.servidorActual === "P1" &&
           (entrada.consumePaseP1Pressed() || entrada.consumeAtaqueP1Pressed())) {
         this.realizarSaque("P1",
           entrada.getMoveAxisP1X(), entrada.getMoveAxisP1Z());
       }
 
-      // P2 humano saca (solo en 1v1)
       if (!this.controladorNPC && this.servidorActual === "P2" &&
           (entrada.consumePaseP2Pressed() || entrada.consumeAtaqueP2Pressed())) {
         this.realizarSaque("P2",
           entrada.getMoveAxisP2X(), entrada.getMoveAxisP2Z());
       }
 
-      // NPC auto-saque
       if (this.controladorNPC && this.servidorActual === "P2") {
         this.timerAutoSaque -= dt;
         if (this.timerAutoSaque <= 0) {
@@ -311,12 +270,10 @@ export class EscenaPiscina {
         }
       }
 
-      // Actualizar balon (solo mueve modelo, sin fisica)
       this.balon.update(dt);
       return;
     }
 
-    // ── Juego normal ──────────────────────────────────────────────────────────
     const p1EraTacleando = this.estabaP1Tacleando;
     const p2EraTacleando = this.estabaP2Tacleando;
 
@@ -337,7 +294,6 @@ export class EscenaPiscina {
     this.estabaP1Tacleando = this.jugadorUno.temporizadorTacleoActivo > 0;
     this.estabaP2Tacleando = this.jugadorDos.temporizadorTacleoActivo > 0;
 
-    // Golpes P1
     if (entrada.consumePaseP1Pressed() || entrada.consumeAtaqueP1Pressed()) {
       if (this.jugadorUno.tryPaseAlto(this.balon,
             entrada.getMoveAxisP1X(), entrada.getMoveAxisP1Z())) {
@@ -350,7 +306,6 @@ export class EscenaPiscina {
       this.jugadorUno.reproducirEspecial();
     }
 
-    // Golpes P2 (solo humano)
     if (!this.controladorNPC) {
       if (entrada.consumePaseP2Pressed() || entrada.consumeAtaqueP2Pressed()) {
         if (this.jugadorDos.tryPaseAlto(this.balon,
@@ -365,10 +320,6 @@ export class EscenaPiscina {
       }
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Puntuacion
-  // ---------------------------------------------------------------------------
 
   private evaluarGol(): void {
     if (!this.balon || !this.jugadorUno || !this.jugadorDos) return;
@@ -395,7 +346,6 @@ export class EscenaPiscina {
       this.audio?.play("victoria", 0.8);
     }
 
-    // El ganador del punto saca el siguiente
     this.servidorActual = resultado.anotador;
 
     const puntos = resultado.puntos > 1 ? ` (+${resultado.puntos} pts - ¡TOUCHDOWN!)` : "";
@@ -405,22 +355,16 @@ export class EscenaPiscina {
   }
 
   private resetTrasGol(): void {
-    // Resetear ambos jugadores a posicion en el agua
     this.jugadorUno?.resetForGoal();
     this.jugadorDos?.resetForGoal();
     estadoPuntuacion.ultimoToqueDe = null;
     this.estabaP1Tacleando = false;
     this.estabaP2Tacleando = false;
 
-    // Iniciar fase de saque con el ganador del punto anterior
     if (!this.juegoTerminado) {
       this.iniciarFaseServicio(this.servidorActual);
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // HUD
-  // ---------------------------------------------------------------------------
 
   private actualizarHUD(): void {
     this.hud.update({
@@ -441,18 +385,10 @@ export class EscenaPiscina {
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Pausa
-  // ---------------------------------------------------------------------------
-
   private togglePausa(): void {
     this.pausado = !this.pausado;
     this.superposicionPausa.style.display = this.pausado ? "flex" : "none";
   }
-
-  // ---------------------------------------------------------------------------
-  // Inicializacion interna
-  // ---------------------------------------------------------------------------
 
   private async crearJugadores(): Promise<void> {
     this.jugadorUno = await JugadorSimple.create({
