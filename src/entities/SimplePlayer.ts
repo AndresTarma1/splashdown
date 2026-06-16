@@ -49,7 +49,7 @@ const ALTURA_MAX_DECK = 0.8;
 const EXTENSION_DECK_Z = 1.6;
 const EXTENSION_DECK_X = 0.8;
 /** Altura del arco parabolico del saque (garantiza pasar la red con margen) */
-const ALTURA_ARCO_SAQUE = 2.8;
+const ALTURA_ARCO_SAQUE = 5.0;
 
 export class JugadorSimple {
   readonly raiz: THREE.Group;
@@ -66,10 +66,10 @@ export class JugadorSimple {
   private accionActual: THREE.AnimationAction | null = null;
   private animActual: AnimJugador | null = null;
 
-  private readonly gravedad = 18;
+  private readonly gravedad = 12;
   private velocidadVertical = 0;
   private readonly nivelAgua = 0.0;
-  private readonly flotabilidad = 12;
+  private readonly flotabilidad = 8;
   private readonly friccionAgua = 0.88;
   private readonly friccionAire = 0.99;
 
@@ -615,6 +615,19 @@ export class JugadorSimple {
       limitesActuales.minX + margenFondo,
       limitesActuales.maxX - margenFondo,
     );
+
+    // Garantizar que el saque caiga PROFUNDAMENTE en la cancha rival:
+    // empujar el destino al menos 2 unidades mas alla de la red.
+    const zRed = 0;
+    const zMinRival = this.signoAtaque < 0
+      ? zRed - 2.5
+      : zRed + 2.5;
+    if (this.signoAtaque < 0) {
+      destino.z = Math.min(destino.z, zMinRival);
+    } else {
+      destino.z = Math.max(destino.z, zMinRival);
+    }
+
     destino.y = 0;
 
     return destino;

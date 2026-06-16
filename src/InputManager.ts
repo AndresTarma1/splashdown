@@ -2,9 +2,6 @@ export class GestorEntradas {
   private readonly teclasPresionadas = new Set<string>();
   private saltoP1Presionado = false;
   private saltoP2Presionado = false;
-  private prevGamepadSaltoPresionado = false;
-  private prevGamepadTacleoPresionado = false;
-  private prevGamepadPausaPresionado = false;
   private paseP1Presionado = false;
   private paseP2Presionado = false;
   private ataqueP1Presionado = false;
@@ -16,38 +13,59 @@ export class GestorEntradas {
   private pausaPresionado = false;
   private alternarCamaraPresionado = false;
 
+  // Gamepad previous frame state
+  private prevBotones = new Map<number, boolean>();
+  private prevAxes = new Map<number, number>();
+
+  // Gamepad accumulated axes (reset each frame)
+  private gamepadEjeP1X = 0;
+  private gamepadEjeP1Z = 0;
+  private gamepadEjeP2X = 0;
+  private gamepadEjeP2Z = 0;
+
   constructor() {
     window.addEventListener("keydown", this.handleKeyDown);
     window.addEventListener("keyup", this.handleKeyUp);
     window.addEventListener("blur", this.handleBlur);
+
+    window.addEventListener("gamepadconnected", (e) => {
+      console.log(`[Gamepad] Conectado: ${e.gamepad.id} (index ${e.gamepad.index}, ${e.gamepad.buttons.length} botones, ${e.gamepad.axes.length} axes)`);
+    });
+    window.addEventListener("gamepaddisconnected", (e) => {
+      console.log(`[Gamepad] Desconectado: ${e.gamepad.id}`);
+    });
   }
 
   getMoveAxisP1X(): number {
     let eje = 0;
     if (this.teclasPresionadas.has("KeyA")) { eje -= 1; }
     if (this.teclasPresionadas.has("KeyD")) { eje += 1; }
-    return eje;
+    eje += this.gamepadEjeP1X;
+    return Math.max(-1, Math.min(1, eje));
   }
 
   getMoveAxisP1Z(): number {
     let eje = 0;
     if (this.teclasPresionadas.has("KeyW")) { eje -= 1; }
     if (this.teclasPresionadas.has("KeyS")) { eje += 1; }
-    return eje;
+    eje += this.gamepadEjeP1Z;
+    return Math.max(-1, Math.min(1, eje));
   }
 
   getMoveAxisP2X(): number {
     let eje = 0;
     if (this.teclasPresionadas.has("ArrowLeft")) { eje -= 1; }
     if (this.teclasPresionadas.has("ArrowRight")) { eje += 1; }
-    return eje;
+    eje += this.gamepadEjeP2X;
+    return Math.max(-1, Math.min(1, eje));
   }
 
   getMoveAxisP2Z(): number {
     let eje = 0;
     if (this.teclasPresionadas.has("ArrowUp")) { eje -= 1; }
     if (this.teclasPresionadas.has("ArrowDown")) { eje += 1; }
-    return eje;
+    eje += this.gamepadEjeP2Z;
+    return Math.max(-1, Math.min(1, eje));
   }
 
   consumeJumpP1Pressed(): boolean {
@@ -125,33 +143,66 @@ export class GestorEntradas {
   update(): void {
     const gamepad = this.getGamepad();
     if (!gamepad) {
-      this.prevGamepadSaltoPresionado = false;
-      this.prevGamepadTacleoPresionado = false;
-      this.prevGamepadPausaPresionado = false;
+      this.gamepadEjeP1X = 0;
+      this.gamepadEjeP1Z = 0;
+      this.gamepadEjeP2X = 0;
+      this.gamepadEjeP2Z = 0;
+      this.prevBotones.clear();
+      this.prevAxes.clear();
       return;
     }
-    const saltoPresionado = Boolean(gamepad.buttons[0]?.pressed);
-    if (saltoPresionado && !this.prevGamepadSaltoPresionado) {
-      this.saltoP1Presionado = true;
-    }
-    this.prevGamepadSaltoPresionado = saltoPresionado;
 
-    const tacleoPresionado = Boolean(gamepad.buttons[2]?.pressed);
-    if (tacleoPresionado && !this.prevGamepadTacleoPresionado) {
-      this.tacleoP1Presionado = true;
+    // ── Debug: log gamepad info once ────────────────────────────────────────
+    if (!(this as any)._debugLogged) {
+      (this as any)._debugLogged = true;
+      console.log(`[Gamepad] id: ${gamepad.id}`);
+      console.log(`[Gamepad] buttons: ${gamepad.buttons.length}, axes: ${gamepad.axes.length}`);
+      console.log(`[Gamepad] axes values:`, [...gamepad.axes].map((v) => v.toFixed(2)));
+      console.log(`[Gamepad] buttons pressed:`, gamepad.buttons.map((b, i) => b.pressed ? i : null).filter((v) => v !== null));
     }
-    this.prevGamepadTacleoPresionado = tacleoPresionado;
 
-    const pausaPresionado = Boolean(gamepad.buttons[9]?.pressed);
-    if (pausaPresionado && !this.prevGamepadPausaPresionado) {
-      this.pausaPresionado = true;
-    }
-    this.prevGamepadPausaPresionado = pausaPresionado;
+    // ── Sticks ─────────────────────────────────────────────────────────────
+    const deadzone = 0.15;
+    const readAxis = (i: number): number => {
+      const raw = gamepad.axes[i] ?? 0;
+      return Math.abs(raw) < deadzone ? 0 : raw;
+    };
+
+    this.gamepadEjeP1X = readAxis(0);
+    this.gamepadEjeP1Z = readAxis(1);
+    this.gamepadEjeP2X = readAxis(2);
+    this.gamepadEjeP2Z = readAxis(3);
+
+    // ── Buttons (edge-triggered) ───────────────────────────────────────────
+    const boton = (i: number): boolean => Boolean(gamepad.buttons[i]?.pressed);
+    const pulso = (i: number): boolean => {
+      const apretado = boton(i);
+      const previo = this.prevBotones.get(i) ?? false;
+      this.prevBotones.set(i, apretado);
+      return apretado && !previo;
+    };
+
+    // P1: A=salto, B=pase, X=ataque, Y=especial, LB=tacleo
+    if (pulso(0)) this.saltoP1Presionado = true;
+    if (pulso(1)) this.paseP1Presionado = true;
+    if (pulso(2)) this.ataqueP1Presionado = true;
+    if (pulso(3)) this.especialP1Presionado = true;
+    if (pulso(4)) this.tacleoP1Presionado = true;
+
+    // P2: RB=salto, RT=pase, LT=ataque, Back=especial, Start=pausa
+    if (pulso(5)) this.saltoP2Presionado = true;
+    if (pulso(7)) this.paseP2Presionado = true;
+    if (pulso(6)) this.ataqueP2Presionado = true;
+    if (pulso(8)) this.especialP2Presionado = true;
+    if (pulso(9)) this.pausaPresionado = true;
   }
 
   private getGamepad(): Gamepad | null {
     const mandos = navigator.getGamepads();
-    return mandos[0] ?? null;
+    for (let i = 0; i < mandos.length; i++) {
+      if (mandos[i]) return mandos[i];
+    }
+    return null;
   }
 
   private handleKeyDown = (evento: KeyboardEvent): void => {
@@ -208,9 +259,6 @@ export class GestorEntradas {
     this.teclasPresionadas.clear();
     this.saltoP1Presionado = false;
     this.saltoP2Presionado = false;
-    this.prevGamepadSaltoPresionado = false;
-    this.prevGamepadTacleoPresionado = false;
-    this.prevGamepadPausaPresionado = false;
     this.paseP1Presionado = false;
     this.paseP2Presionado = false;
     this.ataqueP1Presionado = false;
@@ -220,6 +268,8 @@ export class GestorEntradas {
     this.tacleoP1Presionado = false;
     this.tacleoP2Presionado = false;
     this.pausaPresionado = false;
+    this.prevBotones.clear();
+    this.prevAxes.clear();
   };
 
   private isKeyRelevant(codigo: string): boolean {

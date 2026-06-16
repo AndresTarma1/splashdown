@@ -19,7 +19,7 @@ export interface ContextoPase {
   intencion?: IntencionGolpe;
 }
 
-const GRAVEDAD     = 18;
+const GRAVEDAD     = 12;
 const SEMICANCHA   = 5.5;
 const ANCHO_CANCHA = 4.5;
 const ALTURA_RED   = 1.5 + 0.35; // CAJA_RED.max.y + radio balon
@@ -84,10 +84,10 @@ export function resolveColocacion(context: ContextoPase): boolean {
   );
 
   const dirInput = getAimDir(context);
-  target.addScaledVector(dirInput, 6.0);
+  target.addScaledVector(dirInput, 5.5);
 
   context.balon.velocidad.copy(
-    calcularVelocidadParabolica(context.balon.posicion, target, 5.5),
+    calcularVelocidadParabolica(context.balon.posicion, target, 5.0),
   );
   return true;
 }
@@ -115,7 +115,7 @@ export function resolveAtaque(context: ContextoPase): boolean {
   const dirInput = getAimDir(context);
 
   // Potencia base escalada por fuerzaRemate del personaje
-  const potencia = 11 + (context.estadisticas.fuerzaRemate - 18) * 0.55;
+  const potencia = 11 + (context.estadisticas.fuerzaRemate - 18) * 0.5;
 
   // Componente lateral: input X en espacio mundial
   const velX = dirInput.x * potencia * 0.6;

@@ -90,12 +90,16 @@ export class EscenaPiscina {
   }
 
   private async initAsync(): Promise<void> {
-    this.audio = new AudioManager(this.camara);
-    await this.audio.preload();
+    try {
+      this.audio = new AudioManager(this.camara);
+      await this.audio.preload();
 
-    await this.crearJugadores();
-    this.balon = new Balon(this.escena);
-    this.iniciarFaseServicio("P1");
+      await this.crearJugadores();
+      this.balon = new Balon(this.escena);
+      this.iniciarFaseServicio("P1");
+    } catch (e) {
+      console.error("Error al inicializar la escena:", e);
+    }
     this.ready = true;
   }
 
@@ -172,17 +176,17 @@ export class EscenaPiscina {
         this.controladorCamara.toggleMode();
       }
 
-    this.actualizarJugadores(dt, entrada);
-    this.actualizarBalon(dt, entrada);
+      this.actualizarJugadores(dt, entrada);
+      this.actualizarBalon(dt, entrada);
 
-    // ── Sonido de entrada del balon al agua ──
-    if (this.balon) {
-      const arriba = this.balon.posicion.y > 0;
-      if (this.balonEstabaArriba && !arriba) {
-        this.audio?.play("aguaBalon", 0.4);
+      // ── Sonido de entrada del balon al agua ──
+      if (this.balon) {
+        const arriba = this.balon.posicion.y > 0;
+        if (this.balonEstabaArriba && !arriba) {
+          this.audio?.play("aguaBalon", 0.4);
+        }
+        this.balonEstabaArriba = arriba;
       }
-      this.balonEstabaArriba = arriba;
-    }
 
       // Solo evaluar gol cuando el balon ya esta en juego
       if (!this.faseServicio) {

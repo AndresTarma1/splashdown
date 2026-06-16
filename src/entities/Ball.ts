@@ -8,8 +8,8 @@ export class Balon {
   velocidad: THREE.Vector3;
   radio: number = 0.35;
 
-  private gravedad: number = 18;
-  private flotabilidad: number = 32;
+  private gravedad: number = 12;
+  private flotabilidad: number = 22;
   private friccionAire: number = 0.99;
   private friccionAgua: number = 0.88;
   private nivelAgua: number = 0.0;
