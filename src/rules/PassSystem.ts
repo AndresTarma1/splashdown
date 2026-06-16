@@ -24,6 +24,48 @@ const SEMICANCHA   = 5.5;
 const ANCHO_CANCHA = 4.5;
 const ALTURA_RED   = 1.5 + 0.35; // CAJA_RED.max.y + radio balon
 
+// Debe coincidir con la friccion de aire que aplica Ball.update() cada frame.
+const FRICCION_AIRE_BALON = 0.99;
+const DT_SIMULACION = 1 / 60;
+
+/**
+ * Simula el vuelo del balon con la MISMA fisica que Ball.update() (gravedad +
+ * friccion de aire por frame), para saber donde caeria REALMENTE con una
+ * velocidad inicial dada. Se usa para corregir calcularVelocidadParabolica:
+ * la formula balistica simple de abajo no tiene en cuenta la friccion del
+ * aire del juego, asi que sin esta correccion el balon se queda corto
+ * (por eso el saque podia rebotar en la propia red en vez de llegar al
+ * area rival).
+ */
+function simularVuelo(
+  inicio: THREE.Vector3,
+  vel: THREE.Vector3,
+  alturaObjetivo: number,
+): { x: number; y: number; z: number; apexY: number } {
+  let x = inicio.x;
+  let y = inicio.y;
+  let z = inicio.z;
+  let vx = vel.x;
+  let vy = vel.y;
+  let vz = vel.z;
+  let apexY = y;
+
+  for (let t = 0; t < 6; t += DT_SIMULACION) {
+    vy -= GRAVEDAD * DT_SIMULACION;
+    const f = Math.pow(FRICCION_AIRE_BALON, DT_SIMULACION * 60);
+    vx *= f;
+    vy *= f;
+    vz *= f;
+    x += vx * DT_SIMULACION;
+    y += vy * DT_SIMULACION;
+    z += vz * DT_SIMULACION;
+    if (y > apexY) apexY = y;
+    if (y <= alturaObjetivo && t > 0.05) break;
+  }
+
+  return { x, y, z, apexY };
+}
+
 export function calcularVelocidadParabolica(
   inicio: THREE.Vector3,
   fin: THREE.Vector3,
@@ -40,7 +82,25 @@ export function calcularVelocidadParabolica(
   const tTotal = t1 + t2;
 
   if (tTotal <= 0) return new THREE.Vector3(0, 5, 0);
-  return new THREE.Vector3(dx / tTotal, GRAVEDAD * t1, dz / tTotal);
+
+  const vel = new THREE.Vector3(dx / tTotal, GRAVEDAD * t1, dz / tTotal);
+
+  // Correccion iterativa por friccion: simulamos el vuelo real y ajustamos
+  // la velocidad para que el punto de caida coincida con "fin" y el apice
+  // alcance la altura deseada (clave para que el saque siempre limpie la
+  // red, sin importar la distancia o el desvio lateral).
+  const desiredApexGain = yMax - inicio.y;
+  for (let i = 0; i < 4; i++) {
+    const r = simularVuelo(inicio, vel, fin.y);
+    const ex = r.x - inicio.x;
+    const ez = r.z - inicio.z;
+    if (Math.abs(ex) > 0.001) vel.x *= dx / ex;
+    if (Math.abs(ez) > 0.001) vel.z *= dz / ez;
+    const apexGainActual = r.apexY - inicio.y;
+    if (apexGainActual > 0.01) vel.y *= desiredApexGain / apexGainActual;
+  }
+
+  return vel;
 }
 
 // ---------------------------------------------------------------------------

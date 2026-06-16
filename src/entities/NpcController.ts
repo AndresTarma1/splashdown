@@ -1,8 +1,14 @@
 import * as THREE from "three";
 import { JugadorSimple } from "./SimplePlayer";
 import { Balon } from "./Ball";
+import { limitesActuales } from "../utilidades/GameState";
 
 const GRAVEDAD = 18;
+
+/** Margenes respecto a los limites reales de la piscina (evita pegarse al borde/red). */
+const MARGEN_LATERAL = 0.3;
+const MARGEN_RED = 0.3;
+const MARGEN_FONDO = 0.5;
 
 /**
  * Predice dónde aterrizará el balón en y = nivelObjetivo.
@@ -42,9 +48,18 @@ export class ControladorNPC {
   private temporizadorDecision = 0;
   private readonly intervaloDecision = 0.05; // segundos entre recalcular
 
-  private decision = { axisX: 0, axisZ: 0, jump: false, hit: false, tackle: false };
+  private decision = {
+    axisX: 0,
+    axisZ: 0,
+    aimX: 0,
+    aimZ: 0,
+    jump: false,
+    hit: false,
+    tackle: false,
+    especial: false,
+  };
 
-  constructor(jugador: JugadorSimple, dificultad = 0.75) {
+  constructor(jugador: JugadorSimple, dificultad = 0.82) {
     this.jugador = jugador;
     this.dificultad = dificultad;
   }
@@ -53,7 +68,10 @@ export class ControladorNPC {
     dt: number,
     balon: Balon,
     oponente: JugadorSimple,
-  ): { axisX: number; axisZ: number; jump: boolean; hit: boolean; tackle: boolean } {
+  ): {
+    axisX: number; axisZ: number; aimX: number; aimZ: number;
+    jump: boolean; hit: boolean; tackle: boolean; especial: boolean;
+  } {
     this.enfriamientoGolpe = Math.max(0, this.enfriamientoGolpe - dt);
     this.temporizadorDecision += dt;
 
@@ -65,24 +83,39 @@ export class ControladorNPC {
     return this.decision;
   }
 
+  /** True si la mitad de cancha propia de este jugador es la de Z negativa. */
+  private get propioLadoEsNegativo(): boolean {
+    return this.jugador.inicioZ <= 0;
+  }
+
   private calcularDecision(balon: Balon, oponente: JugadorSimple): void {
     const pos  = this.jugador.raiz.position;
     const bPos = balon.posicion;
     const bVel = balon.velocidad;
+    const ladoNeg = this.propioLadoEsNegativo;
 
-    // El NPC ocupa el lado z < 0.
-    // Reaccionar en cuanto el balón se dirige hacia su lado (vel.z < 0),
-    // aunque todavía esté en el campo rival.
-    const balonEnMiLado    = bPos.z < 0;
-    const balonVieneHaciaMi = bVel.z < -0.3; // cualquier velocidad hacia z-
-    const debeActuar       = balonEnMiLado || balonVieneHaciaMi;
+    // Reaccionar en cuanto el balón se dirige hacia su lado, aunque todavía
+    // esté en el campo rival.
+    const balonEnMiLado     = ladoNeg ? bPos.z < 0 : bPos.z > 0;
+    const balonVieneHaciaMi = ladoNeg ? bVel.z < -0.3 : bVel.z > 0.3;
+    const debeActuar        = balonEnMiLado || balonVieneHaciaMi;
 
     // Punto de aterrizaje predicho a nivel del agua (y=0)
     const aterrizaje = predecirAterrizaje(bPos, bVel, 0);
 
-    this.decision.jump   = false;
-    this.decision.hit    = false;
-    this.decision.tackle = false;
+    this.decision.jump     = false;
+    this.decision.hit      = false;
+    this.decision.tackle   = false;
+    this.decision.especial = false;
+
+    // Limites reales de la piscina (calculados del modelo cargado), en vez
+    // de numeros fijos que podian desincronizarse del area jugable real.
+    const minX  = limitesActuales.minX + MARGEN_LATERAL;
+    const maxX  = limitesActuales.maxX - MARGEN_LATERAL;
+    const zRed   = ladoNeg ? -MARGEN_RED : MARGEN_RED;
+    const zFondo = ladoNeg ? limitesActuales.minZ + MARGEN_FONDO : limitesActuales.maxZ - MARGEN_FONDO;
+    const zMin   = ladoNeg ? zFondo : zRed;
+    const zMax   = ladoNeg ? zRed : zFondo;
 
     if (debeActuar) {
       // ── Modo ofensivo/receptivo ─────────────────────────────────────────
@@ -91,15 +124,18 @@ export class ControladorNPC {
       // Moverse al punto de aterrizaje (con algo de imprecisión según dificultad)
       const targetX = THREE.MathUtils.clamp(
         aterrizaje.x + (Math.random() - 0.5) * imprecision,
-        -4.5, 4.5,
+        minX, maxX,
       );
-      // Siempre en el campo del NPC; al menos 0.3 lejos de la red
-      const targetZ = THREE.MathUtils.clamp(aterrizaje.z, -5.5, -0.3);
+      // Siempre en el campo propio del NPC; al menos un margen lejos de la red
+      const targetZ = THREE.MathUtils.clamp(aterrizaje.z, zMin, zMax);
 
       const dx = targetX - pos.x;
       const dz = targetZ - pos.z;
 
-      // Ejes de movimiento normalizados (NPC también "corre")
+      // Ejes de movimiento normalizados (NPC también "corre").
+      // Estos son direcciones de MUNDO directas: PoolScene las aplica sin
+      // pasar la camara, para que no se reinterpreten como relativas a la
+      // vista (eso era lo que hacia que el NPC se moviera mal/girado).
       this.decision.axisX = Math.abs(dx) > 0.2 ? Math.sign(dx) : 0;
       this.decision.axisZ = Math.abs(dz) > 0.2 ? Math.sign(dz) : 0;
 
@@ -115,8 +151,27 @@ export class ControladorNPC {
       if (this.enfriamientoGolpe <= 0 && dist3D < 3.0 && alturaOk) {
         // A mayor dificultad, más consistente
         if (Math.random() < this.dificultad) {
-          this.decision.hit    = true;
+          this.decision.hit      = true;
           this.enfriamientoGolpe = 0.38;
+
+          // ── Puntera inteligente: golpear lejos de donde esta el rival ──
+          // (clasico "pegarle donde el rival no esta"). A mayor dificultad,
+          // mas confiable; en dificultades bajas se vuelve mas erratica.
+          const oponenteX = oponente.raiz.position.x;
+          let lejosDelRival: number;
+          if (oponenteX > 0.6) lejosDelRival = -1;
+          else if (oponenteX < -0.6) lejosDelRival = 1;
+          else lejosDelRival = Math.random() < 0.5 ? -1 : 1;
+
+          const aimAleatorio = Math.random() < 0.5 ? -1 : 1;
+          this.decision.aimX = Math.random() < this.dificultad ? lejosDelRival : aimAleatorio;
+          this.decision.aimZ = 0;
+
+          // Yasser: activar su habilidad especial justo antes del remate
+          // final (tercer toque) para que el golpe salga con mas fuerza.
+          if (this.jugador.stats.id === "yasser" && this.jugador.contadorToques === 2) {
+            this.decision.especial = true;
+          }
         }
       }
 
@@ -135,8 +190,8 @@ export class ControladorNPC {
       }
     } else {
       // ── Posición defensiva: alinearse en X con el balón, mantener profundidad ──
-      const defX = THREE.MathUtils.clamp(bPos.x * 0.5, -4.0, 4.0);
-      const defZ = -2.5;
+      const defX = THREE.MathUtils.clamp(bPos.x * 0.5, minX, maxX);
+      const defZ = ladoNeg ? -2.5 : 2.5;
       const dx = defX - pos.x;
       const dz = defZ - pos.z;
       this.decision.axisX = Math.abs(dx) > 0.4 ? Math.sign(dx) : 0;

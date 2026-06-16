@@ -13,7 +13,7 @@ export class SistemaTacleo {
     ejeX: number,
     ejeZ: number,
     etiqueta: Anotador,
-    camara: THREE.PerspectiveCamera,
+    camara?: THREE.PerspectiveCamera,
   ): void {
     if (!jugador.tryTackle(ejeX, ejeZ, camara)) {
       return;

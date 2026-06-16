@@ -26,21 +26,21 @@ const PERSONAJES: InfoPersonaje[] = [
     nombre: "ANDRES",
     tagline: "Velocista",
     color: "#4af",
-    stats: { VEL: 9, POT: 7, RES: 6, SAL: 8 },
+    stats: { VEL: 10, POT: 5, RES: 4, SAL: 10 },
   },
   {
     id: "yasser",
     nombre: "YASSER",
     tagline: "Poderoso",
     color: "#f64",
-    stats: { VEL: 5, POT: 10, RES: 9, SAL: 5 },
+    stats: { VEL: 3, POT: 10, RES: 10, SAL: 3 },
   },
   {
     id: "esteban",
     nombre: "ESTEBAN",
     tagline: "Preciso",
     color: "#4d8",
-    stats: { VEL: 7, POT: 7, RES: 8, SAL: 7 },
+    stats: { VEL: 6, POT: 7, RES: 7, SAL: 6 },
   },
 ];
 
@@ -257,6 +257,11 @@ const CSS = `
     transition: background 0.15s, color 0.15s;
   }
   #main-menu .start-btn:hover { background: #000; color: #eee; }
+
+  /* Gamepad focus */
+  #main-menu .mode-btn.focused  { background: #333; color: #fff; outline: 2px solid #fff; outline-offset: -2px; }
+  #main-menu .char-card.focused { border-color: #fff; box-shadow: 0 0 12px rgba(255,255,255,0.25); }
+  #main-menu .start-btn.focused { background: #fff; color: #000; box-shadow: 0 0 16px rgba(255,255,255,0.3); }
 `;
 
 // ---------------------------------------------------------------------------
@@ -320,6 +325,13 @@ export class MenuPrincipal {
   private readonly onStart: (config: ConfigJuego) => void;
   private seccionP2: HTMLDivElement | null = null;
 
+  // Gamepad navigation
+  private indiceFoco = 0;
+  private elementosFoco: HTMLElement[] = [];
+  private prevBotones = new Map<number, boolean>();
+  private prevEjes = new Map<number, boolean>();
+  private loopNav: number | null = null;
+
   constructor(onStart: (config: ConfigJuego) => void) {
     this.onStart = onStart;
 
@@ -329,9 +341,12 @@ export class MenuPrincipal {
 
     this.contenedor = this.construirDOM();
     document.body.appendChild(this.contenedor);
+
+    this.iniciarNavegacionMando();
   }
 
   destroy(): void {
+    if (this.loopNav !== null) cancelAnimationFrame(this.loopNav);
     this.contenedor.remove();
   }
 
@@ -441,5 +456,184 @@ export class MenuPrincipal {
       personajeP1: this.personajeP1,
       personajeP2: this.personajeP2,
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Gamepad navigation
+  // ---------------------------------------------------------------------------
+
+  private iniciarNavegacionMando(): void {
+    this.recolectarElementosFoco();
+    this.actualizarFocoVisual();
+
+    const tick = (): void => {
+      this.loopNav = requestAnimationFrame(tick);
+      this.leerMandoMenu();
+    };
+    this.loopNav = requestAnimationFrame(tick);
+  }
+
+  private recolectarElementosFoco(): void {
+    this.elementosFoco = [];
+
+    // Mode buttons
+    this.contenedor.querySelectorAll<HTMLElement>(".mode-btn").forEach((btn) => {
+      this.elementosFoco.push(btn);
+    });
+
+    // P1 characters
+    const secP1 = this.contenedor.querySelectorAll<HTMLElement>(".player-section")[0];
+    secP1?.querySelectorAll<HTMLElement>(".char-card").forEach((card) => {
+      this.elementosFoco.push(card);
+    });
+
+    // P2 characters
+    const secP2 = this.contenedor.querySelectorAll<HTMLElement>(".player-section")[1];
+    secP2?.querySelectorAll<HTMLElement>(".char-card").forEach((card) => {
+      this.elementosFoco.push(card);
+    });
+
+    // Start button
+    const btnJugar = this.contenedor.querySelector<HTMLElement>(".start-btn");
+    if (btnJugar) this.elementosFoco.push(btnJugar);
+  }
+
+  private leerMandoMenu(): void {
+    const mandos = navigator.getGamepads();
+    let mando: Gamepad | null = null;
+    for (let i = 0; i < mandos.length; i++) {
+      if (mandos[i]) { mando = mandos[i]; break; }
+    }
+    if (!mando) return;
+
+    const deadzone = 0.3;
+    const ejeX = Math.abs(mando.axes[0] ?? 0) < deadzone ? 0 : (mando.axes[0] ?? 0);
+    const ejeY = Math.abs(mando.axes[1] ?? 0) < deadzone ? 0 : (mando.axes[1] ?? 0);
+
+    // D-pad
+    const dRight = Boolean(mando.buttons[15]?.pressed);
+    const dLeft  = Boolean(mando.buttons[14]?.pressed);
+    const dUp    = Boolean(mando.buttons[12]?.pressed);
+    const dDown  = Boolean(mando.buttons[13]?.pressed);
+
+    // Movement from stick or d-pad
+    let dx = 0;
+    let dy = 0;
+    if (ejeX > deadzone || dRight) dx = 1;
+    else if (ejeX < -deadzone || dLeft) dx = -1;
+    if (ejeY > deadzone || dDown) dy = 1;
+    else if (ejeY < -deadzone || dUp) dy = -1;
+
+    // Edge detection for d-pad (prevents fast repeat)
+    const prevDRight = this.prevEjes.get(15) ?? false;
+    const prevDLeft  = this.prevEjes.get(14) ?? false;
+    const prevDUp    = this.prevEjes.get(12) ?? false;
+    const prevDDown  = this.prevEjes.get(13) ?? false;
+    this.prevEjes.set(15, dRight);
+    this.prevEjes.set(14, dLeft);
+    this.prevEjes.set(12, dUp);
+    this.prevEjes.set(13, dDown);
+
+    const ddx = (dRight && !prevDRight) ? 1 : (dLeft && !prevDLeft) ? -1 : 0;
+    const ddy = (dDown && !prevDDown) ? 1 : (dUp && !prevDUp) ? -1 : 0;
+
+    const moveX = ddx !== 0 ? ddx : (dx !== 0 && this.canRepeatAxis("x") ? dx : 0);
+    const moveY = ddy !== 0 ? ddy : (dy !== 0 && this.canRepeatAxis("y") ? dy : 0);
+
+    if (moveX !== 0 || moveY !== 0) {
+      this.moverFoco(moveX, moveY);
+    }
+
+    // A button (0) = confirm
+    const aPressed = Boolean(mando.buttons[0]?.pressed);
+    const prevA = this.prevBotones.get(0) ?? false;
+    this.prevBotones.set(0, aPressed);
+    if (aPressed && !prevA) {
+      this.activarElementoFoco();
+    }
+  }
+
+  private repeatTimer = new Map<string, number>();
+  private canRepeatAxis(eje: string): boolean {
+    const now = performance.now();
+    const last = this.repeatTimer.get(eje) ?? 0;
+    if (now - last < 250) return false;
+    this.repeatTimer.set(eje, now);
+    return true;
+  }
+
+  private moverFoco(dx: number, dy: number): void {
+    if (this.elementosFoco.length === 0) return;
+
+    // Find current row and column based on element positions
+    const el = this.elementosFoco[this.indiceFoco];
+    const rect = el.getBoundingClientRect();
+
+    if (dy !== 0) {
+      // Find element in adjacent row
+      const currentCenterY = rect.top + rect.height / 2;
+      const currentCenterX = rect.left + rect.width / 2;
+      let bestIdx = -1;
+      let bestDist = Infinity;
+
+      for (let i = 0; i < this.elementosFoco.length; i++) {
+        if (i === this.indiceFoco) continue;
+        const r = this.elementosFoco[i].getBoundingClientRect();
+        const targetCenterY = r.top + r.height / 2;
+        const targetCenterX = r.left + r.width / 2;
+        const diffY = targetCenterY - currentCenterY;
+
+        if (dy < 0 && diffY >= -5) continue;
+        if (dy > 0 && diffY <= 5) continue;
+
+        const dist = Math.abs(diffY) + Math.abs(targetCenterX - currentCenterX) * 0.5;
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx >= 0) {
+        this.indiceFoco = bestIdx;
+        this.actualizarFocoVisual();
+      }
+    } else if (dx !== 0) {
+      // Find next/prev in same row (same parent)
+      const parent = el.parentElement;
+      if (parent) {
+        const siblings = Array.from(parent.querySelectorAll<HTMLElement>(
+          el.classList.contains("mode-btn") ? ".mode-btn" : ".char-card"
+        ));
+        const localIdx = siblings.indexOf(el);
+        const nextIdx = localIdx + dx;
+        if (nextIdx >= 0 && nextIdx < siblings.length) {
+          const globalIdx = this.elementosFoco.indexOf(siblings[nextIdx]);
+          if (globalIdx >= 0) {
+            this.indiceFoco = globalIdx;
+            this.actualizarFocoVisual();
+          }
+        }
+      }
+    }
+  }
+
+  private actualizarFocoVisual(): void {
+    this.elementosFoco.forEach((el, i) => {
+      el.classList.toggle("focused", i === this.indiceFoco);
+    });
+    // Scroll into view
+    this.elementosFoco[this.indiceFoco]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  private activarElementoFoco(): void {
+    const el = this.elementosFoco[this.indiceFoco];
+    if (!el) return;
+
+    if (el.classList.contains("mode-btn")) {
+      el.click();
+    } else if (el.classList.contains("char-card")) {
+      el.click();
+    } else if (el.classList.contains("start-btn")) {
+      el.click();
+    }
   }
 }

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { teñirModeloPiscina } from "./modelTint";
-import { updateBoundsFromWater } from "./poolBounds";
+import { updateBoundsFromWater, updateDeckBoundsFromStoneTiles } from "./poolBounds";
 
 const cargador = new GLTFLoader();
 
@@ -26,6 +26,7 @@ export function cargarModeloPiscina(
       escena.add(modeloPiscina);
       modeloPiscina.updateMatrixWorld(true);
       updateBoundsFromWater(modeloPiscina);
+      updateDeckBoundsFromStoneTiles(modeloPiscina);
       teñirModeloPiscina(modeloPiscina);
       alCargar(modeloPiscina);
     },

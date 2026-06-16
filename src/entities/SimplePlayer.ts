@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { limitesActuales } from "../utilidades/GameState";
+import { limitesActuales, limitesDeck } from "../utilidades/GameState";
 import { Balon } from "./Ball";
 import { resolveRecepcion, resolveColocacion, resolveAtaque, calcularVelocidadParabolica } from "../rules/PassSystem";
-import { cargarVisualesJugador } from "./playerVisuals";
+import { cargarVisualesJugador, cargarGafasEsteban } from "./playerVisuals";
+import type { VisualesGafas } from "./playerVisuals";
 import { obtenerEstadisticasPersonaje } from "./CharacterTypes";
 import type { EstadisticasPersonaje, IdPersonaje } from "./CharacterTypes";
 import type { FaseToque } from "../rules/PassSystem";
@@ -45,11 +46,19 @@ const OFFSET_Y_BALON_SAQUE = 1.8;
 const OFFSET_BORDE_DECK = 0.8;
 /** Altura maxima (sobre el agua) considerada "deck" / piso seco transitable */
 const ALTURA_MAX_DECK = 0.8;
-/** Cuanto se extiende el area de deck mas alla del borde del agua, para poder correr fuera de ella */
-const EXTENSION_DECK_Z = 1.6;
-const EXTENSION_DECK_X = 0.8;
 /** Altura del arco parabolico del saque (garantiza pasar la red con margen) */
 const ALTURA_ARCO_SAQUE = 5.0;
+
+/** Duracion del impulso especial de Yasser (velocidad/salto/pase potenciados) */
+const DURACION_BUFF_YASSER = 4.0;
+/** Tiempo de espera antes de poder volver a usar el impulso de Yasser */
+const ENFRIAMIENTO_BUFF_YASSER = 14.0;
+/** Multiplicadores aplicados a las estadisticas durante el impulso de Yasser */
+const BUFF_YASSER_VELOCIDAD = 1.35;
+const BUFF_YASSER_SALTO = 1.3;
+const BUFF_YASSER_PASE = 1.3;
+/** Tinte dorado de retroalimentacion visual durante el impulso de Yasser */
+const COLOR_BUFF_YASSER = 0xffd700;
 
 export class JugadorSimple {
   readonly raiz: THREE.Group;
@@ -66,6 +75,11 @@ export class JugadorSimple {
   private accionActual: THREE.AnimationAction | null = null;
   private animActual: AnimJugador | null = null;
 
+  // Esteban glasses special
+  private gafas: VisualesGafas | null = null;
+  private gafasActivas = false;
+  private mezcladorGafas: THREE.AnimationMixer | null = null;
+
   private readonly gravedad = 12;
   private velocidadVertical = 0;
   private readonly nivelAgua = 0.0;
@@ -81,6 +95,8 @@ export class JugadorSimple {
 
   temporizadorAturdimiento = 0;
   temporizadorEspecial = 0;
+  private temporizadorBuffEspecial = 0;
+  private enfriamientoEspecialYasser = 0;
   enfriamientoTacleo = 0;
   temporizadorTacleoActivo = 0;
   temporizadorSalto = 0;
@@ -122,18 +138,25 @@ export class JugadorSimple {
 
   static async create(opciones: OpcionesJugadorSimple): Promise<JugadorSimple> {
     const visuales = await cargarVisualesJugador(opciones.personaje);
-    return new JugadorSimple(
+    const jugador = new JugadorSimple(
       opciones,
       visuales.raiz,
       visuales.cuerpo,
       visuales.mezclador,
       visuales.animaciones,
     );
-  }
 
-  // ---------------------------------------------------------------------------
-  // Getters publicos
-  // ---------------------------------------------------------------------------
+    if (opciones.personaje === "esteban") {
+      try {
+        jugador.gafas = await cargarGafasEsteban();
+        jugador.mezcladorGafas = new THREE.AnimationMixer(jugador.gafas.modelo);
+      } catch (e) {
+        console.warn("No se pudieron cargar las gafas de Esteban:", e);
+      }
+    }
+
+    return jugador;
+  }
 
   get estaEnFaseSaque(): boolean {
     return this.estadoServicio === "en_borde";
@@ -142,10 +165,6 @@ export class JugadorSimple {
   get estaRegresandoAlAgua(): boolean {
     return this.estadoServicio === "regresando";
   }
-
-  // ---------------------------------------------------------------------------
-  // Fase de saque
-  // ---------------------------------------------------------------------------
 
   /** Coloca al jugador en el borde de la piscina listo para sacar. */
   iniciarPosicionSaque(): void {
@@ -162,7 +181,7 @@ export class JugadorSimple {
     this.raiz.rotation.y = this.inicioZ > 0 ? Math.PI : 0;
   }
 
-  /** Posicion ideal del balon durante el saque (sobre la mano del servidor). */
+  
   posicionBalonSaque(): THREE.Vector3 {
     return new THREE.Vector3(
       this.raiz.position.x,
@@ -171,18 +190,15 @@ export class JugadorSimple {
     );
   }
 
-  /** Inicia el regreso al agua tras ejecutar el saque. */
   iniciarRegresoAlAgua(): void {
     this.estadoServicio = "regresando";
-    this.velocidadVertical = 1.5; // pequeno impulso para saltar al agua
+    this.velocidadVertical = 1.5;
   }
 
-  // ---------------------------------------------------------------------------
-  // Animacion
-  // ---------------------------------------------------------------------------
-
   private reproducirAnimacion(anim: AnimJugador): void {
+
     if (this.animActual === anim) return;
+
     this.animActual = anim;
     const nombres = MAPA_ANIMACIONES[anim];
     for (const nombre of nombres) {
@@ -200,7 +216,41 @@ export class JugadorSimple {
   }
 
   reproducirEspecial(): void {
+    if (this.stats.id === "yasser") {
+      this.activarBuffYasser();
+      return;
+    }
+
     if (this.accionActual) this.accionActual.fadeOut(FUNDIDO_ANIM);
+
+    if (this.gafas && this.stats.id === "esteban" && !this.gafasActivas) {
+      const clip = this.gafas.animacion;
+      if (clip && this.mezcladorGafas) {
+        this.raiz.children.forEach((c) => { c.visible = false; });
+
+        this.gafas.modelo.position.set(0, 0, 0);
+        this.gafas.modelo.rotation.set(0, 0, 0);
+        this.gafas.modelo.scale.set(1, 1, 1);
+        this.gafas.modelo.visible = true;
+        this.raiz.add(this.gafas.modelo);
+
+        const accionGafas = this.mezcladorGafas.clipAction(clip);
+        accionGafas.setLoop(THREE.LoopOnce, 0);
+        accionGafas.clampWhenFinished = true;
+        accionGafas.reset().play();
+
+        this.animActual = "especial";
+        this.temporizadorEspecial = clip.duration + 0.5;
+
+        const onFinished = () => {
+          this.mezcladorGafas?.removeEventListener("finished", onFinished);
+          this.swapToGlassesModel();
+        };
+        this.mezcladorGafas.addEventListener("finished", onFinished);
+        return;
+      }
+    }
+
     const clip = this.animaciones.get("TomandoCafe");
     if (!clip) return;
     const nueva = this.mezclador.clipAction(clip);
@@ -212,9 +262,62 @@ export class JugadorSimple {
     this.temporizadorEspecial = 4.5;
   }
 
-  // ---------------------------------------------------------------------------
-  // Tackle
-  // ---------------------------------------------------------------------------
+  /**
+   * Impulso especial de Yasser: durante unos segundos se mueve, salta y
+   * golpea con mas fuerza. No usa `temporizadorEspecial` (eso bloquearia
+   * las animaciones normales de correr/saltar) ni muta `this.stats`
+   * (que es una referencia compartida); en su lugar usa un temporizador
+   * propio y `statsEfectivas()` calcula las estadisticas potenciadas al
+   * vuelo.
+   */
+  private activarBuffYasser(): void {
+    if (this.enfriamientoEspecialYasser > 0) return;
+    this.temporizadorBuffEspecial = DURACION_BUFF_YASSER;
+    this.enfriamientoEspecialYasser = ENFRIAMIENTO_BUFF_YASSER;
+  }
+
+  /** True mientras el impulso especial de Yasser esta activo. */
+  get buffEspecialActivo(): boolean {
+    return this.temporizadorBuffEspecial > 0;
+  }
+
+  /**
+   * Estadisticas a usar para fisica/golpes este frame: las base, o una
+   * copia (sin mutar `this.stats`) con velocidad/salto/pase potenciados
+   * mientras el impulso de Yasser este activo.
+   */
+  private statsEfectivas(): EstadisticasPersonaje {
+    if (this.temporizadorBuffEspecial <= 0) return this.stats;
+    return {
+      ...this.stats,
+      velocidadMovimiento: this.stats.velocidadMovimiento * BUFF_YASSER_VELOCIDAD,
+      fuerzaSalto:         this.stats.fuerzaSalto * BUFF_YASSER_SALTO,
+      fuerzaRecepcion:     this.stats.fuerzaRecepcion * BUFF_YASSER_PASE,
+      fuerzaColocacion:    this.stats.fuerzaColocacion * BUFF_YASSER_PASE,
+      fuerzaRemate:        this.stats.fuerzaRemate * BUFF_YASSER_PASE,
+    };
+  }
+
+  private swapToGlassesModel(): void {
+    if (!this.gafas || this.gafasActivas) return;
+    this.gafasActivas = true;
+
+    while (this.raiz.children.length > 0) {
+      this.raiz.remove(this.raiz.children[0]);
+    }
+
+    this.gafas.modelo.position.set(0, 0, 0);
+    this.gafas.modelo.rotation.set(0, 0, 0);
+    this.gafas.modelo.scale.set(1, 1, 1);
+    this.gafas.modelo.visible = true;
+    this.raiz.add(this.gafas.modelo);
+
+    (this as any).cuerpo = this.gafas.cuerpo;
+    (this as any).mezclador = this.gafas.mezclador;
+    (this as any).animaciones = this.gafas.animaciones;
+
+    this.reproducirAnimacion("idle");
+  }
 
   tryTackle(ejeX: number, ejeZ: number, camara?: THREE.PerspectiveCamera): boolean {
     if (
@@ -246,10 +349,6 @@ export class JugadorSimple {
     return true;
   }
 
-  // ---------------------------------------------------------------------------
-  // Update principal
-  // ---------------------------------------------------------------------------
-
   update(
     dt: number,
     ejeX: number,
@@ -260,14 +359,16 @@ export class JugadorSimple {
     if (dt > 0.1) dt = 0.1;
 
     this.mezclador.update(dt);
+    this.mezcladorGafas?.update(dt);
 
-    // ── Estados de saque ────────────────────────────────────────────────────
+    if (this.temporizadorBuffEspecial > 0)   this.temporizadorBuffEspecial -= dt;
+    if (this.enfriamientoEspecialYasser > 0) this.enfriamientoEspecialYasser -= dt;
+
     if (this.estadoServicio !== "ninguno") {
       this.updateEstadoServicio(dt, ejeX);
       return;
     }
 
-    // Aturdido: sin control
     if (this.temporizadorAturdimiento > 0) {
       this.temporizadorAturdimiento -= dt;
       this.setCuerpoColor(0x555555);
@@ -286,7 +387,6 @@ export class JugadorSimple {
 
     const estaBajoAgua = this.raiz.position.y < this.nivelAgua;
 
-    // Tackleando: movimiento forzado en dashDir
     if (this.temporizadorTacleoActivo > 0) {
       this.temporizadorTacleoActivo -= dt;
       this.setCuerpoColor(0xffaa00);
@@ -297,25 +397,23 @@ export class JugadorSimple {
       return;
     }
 
-    this.setCuerpoColor(this.colorCuerpo);
+    this.setCuerpoColor(this.buffEspecialActivo ? COLOR_BUFF_YASSER : this.colorCuerpo);
 
-    // ── Salto ──────────────────────────────────────────────────────────────
+    const statsActuales = this.statsEfectivas();
+
     if (saltoPresionado && this.temporizadorSalto <= 0) {
       if (estaBajoAgua || this.isOnPoolFloor()) {
-        this.velocidadVertical = this.stats.fuerzaSalto;
+        this.velocidadVertical = statsActuales.fuerzaSalto;
         this.reproducirAnimacion("saltar");
         this.temporizadorSalto = 0.5;
         this.estaEnSalto = true;
       }
     }
 
-    // Limpiar flag de salto en cuanto empieza a descender dentro de la zona de deck
-    // (no hace falta esperar a tocar el agua: asi puede correr sobre el borde seco).
     if (this.estaEnSalto && this.velocidadVertical <= 0 && this.raiz.position.y <= ALTURA_MAX_DECK) {
       this.estaEnSalto = false;
     }
-
-    // ── Movimiento horizontal ───────────────────────────────────────────────
+    
     const puedeMoverseHorizontal =
       !this.estaEnSalto && (estaBajoAgua || this.isOnPoolFloor() || this.isOnPoolDeck());
 
@@ -329,12 +427,12 @@ export class JugadorSimple {
 
     const factorStamina = this.staminaActual <= 0 ? this.multiplicadorPocaStamina : 1;
     const velocidadActual =
-      (estaBajoAgua ? this.stats.velocidadMovimiento * 0.75 : this.stats.velocidadMovimiento) *
+      (estaBajoAgua ? statsActuales.velocidadMovimiento * 0.75 : statsActuales.velocidadMovimiento) *
       factorStamina;
 
     if (this.temporizadorEspecial <= 0) {
       if (this.estaEnSalto) {
-        // Animacion de salto mientras estemos en el aire
+
       } else if (seMueve && puedeMoverseHorizontal) {
         this.reproducirAnimacion(estaBajoAgua ? "nadar" : "correr");
       } else {
@@ -364,14 +462,17 @@ export class JugadorSimple {
           this.raiz.rotation.y = Math.atan2(dirMovimiento.x, dirMovimiento.z);
         }
       } else {
+        // Sin camara (caso del NPC): ejeX/ejeZ son deltas de mundo directos.
         this.raiz.position.x += ejeX * velocidadActual * dt;
         this.raiz.position.z += ejeZ * velocidadActual * dt;
+        if (ejeX !== 0 || ejeZ !== 0) {
+          this.raiz.rotation.y = Math.atan2(ejeX, ejeZ);
+        }
       }
     }
 
     this.clampToBounds();
 
-    // ── Fisica vertical ─────────────────────────────────────────────────────
     if (estaBajoAgua) {
       const profundidad = this.nivelAgua - this.raiz.position.y;
       const factorGrav  = seMueve ? 0.5 : 1.0;
@@ -391,15 +492,9 @@ export class JugadorSimple {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Update de estados de saque
-  // ---------------------------------------------------------------------------
-
   private updateEstadoServicio(dt: number, ejeX: number): void {
     if (this.estadoServicio === "en_borde") {
-      // Bloquear Y y Z en posicion de borde
       this.raiz.position.y = Y_BORDE;
-      // Permitir desplazamiento lateral (X) para posicionarse antes del saque
       if (ejeX !== 0) {
         this.raiz.position.x += ejeX * this.stats.velocidadMovimiento * dt;
         this.raiz.position.x = THREE.MathUtils.clamp(
@@ -417,7 +512,6 @@ export class JugadorSimple {
     }
 
     if (this.estadoServicio === "regresando") {
-      // Correr de vuelta a la posicion inicial en Z
       const targetZ = this.inicioZ;
       const dz = targetZ - this.raiz.position.z;
       if (Math.abs(dz) > 0.1) {
@@ -426,25 +520,18 @@ export class JugadorSimple {
         this.raiz.position.z = targetZ;
       }
 
-      // Orientar hacia la red mientras corre
       this.raiz.rotation.y = this.inicioZ > 0 ? Math.PI : 0;
 
-      // Fisica vertical (caida al agua + flotabilidad)
       this.applyFrictionAndGravity(dt);
 
       const enAgua = this.raiz.position.y < this.nivelAgua;
       this.reproducirAnimacion(enAgua ? "nadar" : "correr");
 
-      // Terminar regreso cuando ya esta en el agua y cerca de la posicion inicial
       if (enAgua && Math.abs(this.raiz.position.z - targetZ) < 0.4) {
         this.estadoServicio = "ninguno";
       }
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Raycast de golpe
-  // ---------------------------------------------------------------------------
 
   private puedeAlcanzarConRaycast(balon: Balon): boolean {
     const forward = new THREE.Vector3(0, 0, 1)
@@ -468,10 +555,6 @@ export class JugadorSimple {
     return distRayABalon < (balon.radio + 0.55);
   }
 
-  // ---------------------------------------------------------------------------
-  // Golpes
-  // ---------------------------------------------------------------------------
-
   tryPaseAlto(balon: Balon, ejeX = 0, ejeZ = 0): boolean {
     const dist        = this.raiz.position.distanceTo(balon.posicion);
     const rangoBase   = this.stats.rangoGolpeo;
@@ -486,7 +569,7 @@ export class JugadorSimple {
       posicionJugador: this.raiz.position,
       signoAtaque:     this.signoAtaque,
       contadorToques:  this.contadorToques,
-      estadisticas:    this.stats,
+      estadisticas:    this.statsEfectivas(),
       intencion:       { ejeX, ejeZ, direccionJugador: forward },
     };
 
@@ -554,7 +637,6 @@ export class JugadorSimple {
     ejeZ: number,
     camara?: THREE.PerspectiveCamera,
   ): THREE.Vector3 {
-    // Direccion de apuntado por defecto: recto hacia el campo rival.
     let dirX = 0;
     let dirZ = this.signoAtaque;
 
@@ -578,9 +660,6 @@ export class JugadorSimple {
       }
     }
 
-    // El saque SIEMPRE viaja hacia la cancha rival: si el input apunta
-    // hacia la propia cancha (o es demasiado lateral), forzamos el signo
-    // y un minimo de avance hacia la red.
     if (dirZ * this.signoAtaque < 0) dirZ = -dirZ;
     if (Math.abs(dirZ) < 0.25) dirZ = this.signoAtaque * 0.25;
 
@@ -588,8 +667,6 @@ export class JugadorSimple {
     if (dirRaycast.lengthSq() < 0.0001) dirRaycast.set(0, 0, this.signoAtaque);
     dirRaycast.normalize();
 
-    // Linea de fondo del area rival: el limite mas alejado de la red en
-    // el lado contrario al del servidor.
     const margenFondo = 0.6;
     const zFondoEnemigo = this.signoAtaque < 0
       ? limitesActuales.minZ + margenFondo
@@ -616,8 +693,6 @@ export class JugadorSimple {
       limitesActuales.maxX - margenFondo,
     );
 
-    // Garantizar que el saque caiga PROFUNDAMENTE en la cancha rival:
-    // empujar el destino al menos 2 unidades mas alla de la red.
     const zRed = 0;
     const zMinRival = this.signoAtaque < 0
       ? zRed - 2.5
@@ -650,9 +725,6 @@ export class JugadorSimple {
     this.estadoServicio    = "ninguno";
   }
 
-  // ---------------------------------------------------------------------------
-  // Getters
-  // ---------------------------------------------------------------------------
 
   get faseToque(): FaseToque {
     if (this.contadorToques === 0) return "idle";
@@ -664,10 +736,6 @@ export class JugadorSimple {
   get porcentajeStamina(): number {
     return this.staminaActual / this.staminaMaxima;
   }
-
-  // ---------------------------------------------------------------------------
-  // Helpers privados
-  // ---------------------------------------------------------------------------
 
   private setCuerpoColor(hex: number): void {
     if (this.cuerpo.material && "color" in this.cuerpo.material) {
@@ -694,19 +762,22 @@ export class JugadorSimple {
 
   private clampToBounds(): void {
     const enDeck = this.isOnPoolDeck();
-    const minX = enDeck ? limitesActuales.minX - EXTENSION_DECK_X : limitesActuales.minX;
-    const maxX = enDeck ? limitesActuales.maxX + EXTENSION_DECK_X : limitesActuales.maxX;
-    const minZ = enDeck ? limitesActuales.minZ - EXTENSION_DECK_Z : limitesActuales.minZ;
-    const maxZ = enDeck ? limitesActuales.maxZ + EXTENSION_DECK_Z : limitesActuales.maxZ;
+    const minX = enDeck ? limitesDeck.minX : limitesActuales.minX;
+    const maxX = enDeck ? limitesDeck.maxX : limitesActuales.maxX;
+    const minZ = enDeck ? limitesDeck.minZ : limitesActuales.minZ;
+    const maxZ = enDeck ? limitesDeck.maxZ : limitesActuales.maxZ;
 
     if (this.raiz.position.x < minX) this.raiz.position.x = minX;
     if (this.raiz.position.x > maxX) this.raiz.position.x = maxX;
     if (this.raiz.position.z < minZ) this.raiz.position.z = minZ;
     if (this.raiz.position.z > maxZ) this.raiz.position.z = maxZ;
-    if (this.inicioZ > 0) {
-      if (this.raiz.position.z < 0) this.raiz.position.z = 0;
-    } else {
-      if (this.raiz.position.z > 0) this.raiz.position.z = 0;
+
+    if (!enDeck) {
+      if (this.inicioZ > 0) {
+        if (this.raiz.position.z < 0) this.raiz.position.z = 0;
+      } else {
+        if (this.raiz.position.z > 0) this.raiz.position.z = 0;
+      }
     }
   }
 
@@ -714,7 +785,6 @@ export class JugadorSimple {
     return Math.abs(this.raiz.position.y - limitesActuales.minY) < 0.05;
   }
 
-  /** True si el jugador esta en el area seca del borde de la piscina (no en el agua, no saltando). */
   private isOnPoolDeck(): boolean {
     return !this.estaEnSalto &&
       this.raiz.position.y > this.nivelAgua - 0.05 &&

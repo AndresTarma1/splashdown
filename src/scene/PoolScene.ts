@@ -19,7 +19,6 @@ import { AudioManager } from "../audio/AudioManager";
 
 const DURACION_MENSAJE_GOL = 2.2;
 const RETRASO_RESET_GOL    = 1.6;
-/** Segundos que espera el NPC antes de sacar automaticamente */
 const DELAY_AUTO_SAQUE     = 1.8;
 
 export class EscenaPiscina {
@@ -255,17 +254,21 @@ export class EscenaPiscina {
     if (!this.controladorNPC || !this.jugadorUno || !this.jugadorDos || !this.balon) return;
 
     const dec = this.controladorNPC.update(dt, this.balon, this.jugadorUno);
-    this.jugadorDos.update(dt, dec.axisX, dec.axisZ, dec.jump, this.camara);
+    this.jugadorDos.update(dt, dec.axisX, dec.axisZ, dec.jump);
+
+    if (dec.especial) {
+      this.jugadorDos.reproducirEspecial();
+    }
 
     if (dec.hit) {
-      if (this.jugadorDos.tryPaseAlto(this.balon, dec.axisX, dec.axisZ)) {
+      if (this.jugadorDos.tryPaseAlto(this.balon, dec.aimX, dec.aimZ)) {
         this.audio?.play("golpe", 0.4);
         estadoPuntuacion.ultimoToqueDe = "P2";
         this.jugadorUno.resetTouches();
       }
     }
     if (dec.tackle) {
-      this.sistemaTacleo.startTackle(this.jugadorDos, dec.axisX, dec.axisZ, "P2", this.camara);
+      this.sistemaTacleo.startTackle(this.jugadorDos, dec.axisX, dec.axisZ, "P2");
     }
   }
 
@@ -395,7 +398,7 @@ export class EscenaPiscina {
     // El ganador del punto saca el siguiente
     this.servidorActual = resultado.anotador;
 
-    const puntos = resultado.puntos > 1 ? ` (+${resultado.puntos} pts - TOUCHDOWN!)` : "";
+    const puntos = resultado.puntos > 1 ? ` (+${resultado.puntos} pts - ¡TOUCHDOWN!)` : "";
     this.mensajeGolActual       = `${resultado.anotador} anota!${puntos}`;
     this.temporizadorMensajeGol = DURACION_MENSAJE_GOL;
     this.temporizadorResetGol   = RETRASO_RESET_GOL;
@@ -432,6 +435,9 @@ export class EscenaPiscina {
       mensajeGol:   this.temporizadorMensajeGol > 0 ? this.mensajeGolActual : "",
       ganador:      estadoPuntuacion.ganador,
       modoCamara:   this.controladorCamara.etiquetaModo,
+      posP1:        { x: this.jugadorUno?.raiz.position.x ?? 0, z: this.jugadorUno?.raiz.position.z ?? 0 },
+      posP2:        { x: this.jugadorDos?.raiz.position.x ?? 0, z: this.jugadorDos?.raiz.position.z ?? 0 },
+      posBalon:     { x: this.balon?.posicion.x ?? 0, z: this.balon?.posicion.z ?? 0 },
     });
   }
 
@@ -464,7 +470,7 @@ export class EscenaPiscina {
     });
 
     if (this.config.modo === "vs-ia") {
-      this.controladorNPC = new ControladorNPC(this.jugadorDos);
+      this.controladorNPC = new ControladorNPC(this.jugadorDos, 1);
     }
 
     this.escena.add(this.jugadorUno.raiz);

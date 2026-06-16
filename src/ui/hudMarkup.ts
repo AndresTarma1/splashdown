@@ -229,6 +229,43 @@ export const ESTILO_HUD = `
     background: rgba(255,255,255,0.1);
     border-color: rgba(255,255,255,0.25);
   }
+
+  /* ── Minimapa ─────────────────────────────────────────── */
+  .hud-minimap {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    width: 96px;
+    height: 130px;
+    background: rgba(10,10,10,0.65);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .hud-minimap-court {
+    position: absolute;
+    border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(106,196,255,0.05);
+  }
+  .hud-minimap-net {
+    position: absolute;
+    left: 4px; right: 4px;
+    top: 50%;
+    height: 1px;
+    background: rgba(255,255,255,0.3);
+  }
+  .hud-minimap-dot {
+    position: absolute;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 4px rgba(0,0,0,0.7);
+    transition: left 0.05s linear, top 0.05s linear;
+  }
+  .hud-minimap-dot.p1   { background: #6ac4ff; }
+  .hud-minimap-dot.p2   { background: #ff8a8a; }
+  .hud-minimap-dot.ball { width: 5px; height: 5px; background: #ffe066; }
 `;
 
 export function instalarEstilosHUD(): void {
@@ -265,7 +302,7 @@ export function crearRaizHUD(): HTMLDivElement {
         <div class="hud-touch-dot"></div>
         <div class="hud-touch-dot"></div>
         <div class="hud-touch-dot"></div>
-        <span class="hud-touch-label">IDLE</span>
+        <span class="hud-touch-label">INACTIVO</span>
       </div>
     </div>
 
@@ -278,19 +315,27 @@ export function crearRaizHUD(): HTMLDivElement {
         <div class="hud-touch-dot"></div>
         <div class="hud-touch-dot"></div>
         <div class="hud-touch-dot"></div>
-        <span class="hud-touch-label">IDLE</span>
+        <span class="hud-touch-label">INACTIVO</span>
       </div>
     </div>
 
     <div class="hud-goal-overlay" id="hud-goal">
-      <div class="hud-goal-text">POINT!</div>
+      <div class="hud-goal-text">PUNTO!</div>
       <div class="hud-goal-sub" id="hud-goal-sub"></div>
     </div>
 
     <div class="hud-winner-overlay" id="hud-winner">
       <div class="hud-winner-title" id="hud-winner-title"></div>
-      <div class="hud-winner-sub">GAME OVER</div>
-      <button class="hud-winner-restart" id="hud-restart-btn">PLAY AGAIN</button>
+      <div class="hud-winner-sub">FIN DEL JUEGO</div>
+      <button class="hud-winner-restart" id="hud-restart-btn">JUGAR DE NUEVO</button>
+    </div>
+
+    <div class="hud-minimap" id="hud-minimap">
+      <div class="hud-minimap-court" id="hud-minimap-court"></div>
+      <div class="hud-minimap-net"></div>
+      <div class="hud-minimap-dot p1" id="hud-minimap-p1"></div>
+      <div class="hud-minimap-dot p2" id="hud-minimap-p2"></div>
+      <div class="hud-minimap-dot ball" id="hud-minimap-ball"></div>
     </div>
   `;
   return raiz;

@@ -57,3 +57,73 @@ export function cargarVisualesJugador(personaje: IdPersonaje): Promise<VisualesJ
     );
   });
 }
+
+
+export interface VisualesGafas {
+  animacion: THREE.AnimationClip;
+  modelo: THREE.Group;
+  cuerpo: THREE.Mesh;
+  mezclador: THREE.AnimationMixer;
+  animaciones: Map<string, THREE.AnimationClip>;
+}
+
+export function cargarGafasEsteban(): Promise<VisualesGafas> {
+  return new Promise((resolve, reject) => {
+    const animPath = "/assets/persons/Esteban_poniendose_gafas.glb";
+    const modelPath = "/assets/persons/EstebanConGafas.glb";
+
+    let animClip: THREE.AnimationClip | null = null;
+    let modeloGroup: THREE.Group | null = null;
+    let modeloCuerpo: THREE.Mesh | null = null;
+    let modeloMezclador: THREE.AnimationMixer | null = null;
+    let modeloAnims = new Map<string, THREE.AnimationClip>();
+
+    const checkDone = () => {
+      if (animClip && modeloGroup) {
+        resolve({
+          animacion: animClip,
+          modelo: modeloGroup,
+          cuerpo: modeloCuerpo!,
+          mezclador: modeloMezclador!,
+          animaciones: modeloAnims,
+        });
+      }
+    };
+
+    cargadorGLB.load(
+      animPath,
+      (glb) => {
+        const clip = glb.animations.find((a) => a.name === "Anim_0");
+        if (!clip) {
+          reject(new Error("Anim_0 not found in glasses animation GLB"));
+          return;
+        }
+        animClip = clip;
+        checkDone();
+      },
+      undefined,
+      (error) => reject(error),
+    );
+
+    cargadorGLB.load(
+      modelPath,
+      (glb) => {
+        modeloGroup = glb.scene;
+        modeloMezclador = new THREE.AnimationMixer(modeloGroup);
+        for (const clip of glb.animations) {
+          modeloAnims.set(clip.name, clip);
+        }
+        modeloGroup.traverse((child) => {
+          if (child instanceof THREE.Mesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+            if (!modeloCuerpo) modeloCuerpo = child;
+          }
+        });
+        checkDone();
+      },
+      undefined,
+      (error) => reject(error),
+    );
+  });
+}

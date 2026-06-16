@@ -1,6 +1,7 @@
 import { crearRaizHUD, instalarEstilosHUD } from "./hudMarkup";
-import { EstadoHUD } from "./HUDState";
+import { EstadoHUD, PosicionPlana } from "./HUDState";
 import { updateTouchDots } from "./touchIndicators";
+import { limitesActuales, limitesDeck } from "../utilidades/GameState";
 
 export class HUD {
   private readonly elemPuntuacionP1: HTMLSpanElement;
@@ -16,6 +17,10 @@ export class HUD {
   private readonly superposicionGanador: HTMLDivElement;
   private readonly tituloGanador: HTMLDivElement;
   private readonly etiquetaCamara: HTMLSpanElement;
+  private readonly minimapaCancha: HTMLDivElement;
+  private readonly minimapaP1: HTMLDivElement;
+  private readonly minimapaP2: HTMLDivElement;
+  private readonly minimapaBalon: HTMLDivElement;
 
   constructor() {
     instalarEstilosHUD();
@@ -44,6 +49,11 @@ export class HUD {
     botonReinicio.addEventListener("click", () => {
       location.reload();
     });
+
+    this.minimapaCancha = obtenerElementoHUD("hud-minimap-court", HTMLDivElement);
+    this.minimapaP1     = obtenerElementoHUD("hud-minimap-p1", HTMLDivElement);
+    this.minimapaP2     = obtenerElementoHUD("hud-minimap-p2", HTMLDivElement);
+    this.minimapaBalon  = obtenerElementoHUD("hud-minimap-ball", HTMLDivElement);
   }
 
   update(estado: EstadoHUD): void {
@@ -62,9 +72,44 @@ export class HUD {
     this.superposicionGanador.classList.toggle("show", !!estado.ganador);
     if (estado.ganador) {
       const esP1 = estado.ganador === "P1";
-      this.tituloGanador.textContent = `${esP1 ? "P1" : "P2"} Wins!`;
+      this.tituloGanador.textContent = `${esP1 ? "P1" : "P2"} GANA!`;
       this.tituloGanador.style.color = esP1 ? "#4a9eff" : "#ff6b6b";
     }
+
+    this.actualizarMinimapa(estado);
+  }
+
+  /** Minimapa sencillo: vista cenital (X,Z) de toda la zona transitable. */
+  private actualizarMinimapa(estado: EstadoHUD): void {
+    // El rectangulo de la cancha (area de agua) se redibuja cada frame
+    // relativo al area total del deck: es un costo minimo y evita quedarse
+    // con los limites de fallback si el modelo aun no habia cargado.
+    const left   = this.normalizar(limitesActuales.minX, limitesDeck.minX, limitesDeck.maxX) * 100;
+    const right  = this.normalizar(limitesActuales.maxX, limitesDeck.minX, limitesDeck.maxX) * 100;
+    const top    = this.normalizar(limitesActuales.minZ, limitesDeck.minZ, limitesDeck.maxZ) * 100;
+    const bottom = this.normalizar(limitesActuales.maxZ, limitesDeck.minZ, limitesDeck.maxZ) * 100;
+
+    this.minimapaCancha.style.left   = `${left}%`;
+    this.minimapaCancha.style.width  = `${Math.max(0, right - left)}%`;
+    this.minimapaCancha.style.top    = `${top}%`;
+    this.minimapaCancha.style.height = `${Math.max(0, bottom - top)}%`;
+
+    this.colocarPunto(this.minimapaP1, estado.posP1);
+    this.colocarPunto(this.minimapaP2, estado.posP2);
+    this.colocarPunto(this.minimapaBalon, estado.posBalon);
+  }
+
+  private colocarPunto(elemento: HTMLDivElement, pos: PosicionPlana): void {
+    const left = this.normalizar(pos.x, limitesDeck.minX, limitesDeck.maxX) * 100;
+    const top  = this.normalizar(pos.z, limitesDeck.minZ, limitesDeck.maxZ) * 100;
+    elemento.style.left = `${left}%`;
+    elemento.style.top  = `${top}%`;
+  }
+
+  private normalizar(valor: number, min: number, max: number): number {
+    const rango = max - min;
+    if (rango <= 0) return 0.5;
+    return Math.max(0, Math.min(1, (valor - min) / rango));
   }
 
   private updateStaminaBar(barra: HTMLDivElement, porcentajeStamina: number): void {
